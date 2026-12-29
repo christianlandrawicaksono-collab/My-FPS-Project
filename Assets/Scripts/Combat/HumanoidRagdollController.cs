@@ -163,12 +163,12 @@ namespace FPSFramework.Combat
                     cap.direction = 1; // Y-Axis
                     col = cap;
                 }
-                else // Limb
+                else // Limb — tentukan sumbu kapsul dari arah tulang anak agar sesuai rig Mixamo
                 {
                     CapsuleCollider cap = bone.gameObject.AddComponent<CapsuleCollider>();
                     cap.radius = 0.075f;
                     cap.height = 0.32f;
-                    cap.direction = 0; // X or Z depending on bone orientation
+                    cap.direction = DetectDominantBoneAxis(bone);
                     col = cap;
                 }
             }
@@ -210,9 +210,10 @@ namespace FPSFramework.Combat
                 record.Joint = joint;
 
                 // Abaikan tabrakan antar tulang yang saling terhubung langsung
-                if (connectedParentRb.GetComponent<Collider>() != null && col != null)
+                Collider parentCol = connectedParentRb.GetComponent<Collider>();
+                if (parentCol != null && col != null)
                 {
-                    Physics.IgnoreCollision(col, connectedParentRb.GetComponent<Collider>(), true);
+                    Physics.IgnoreCollision(col, parentCol, true);
                 }
             }
 
@@ -394,6 +395,21 @@ namespace FPSFramework.Combat
                 }
             }
             return null;
+        }
+
+        private static int DetectDominantBoneAxis(Transform bone)
+        {
+            if (bone != null && bone.childCount > 0)
+            {
+                Vector3 localDir = bone.GetChild(0).localPosition;
+                float ax = Mathf.Abs(localDir.x);
+                float ay = Mathf.Abs(localDir.y);
+                float az = Mathf.Abs(localDir.z);
+                if (ay >= ax && ay >= az) return 1;
+                if (az >= ax && az >= ay) return 2;
+                return 0;
+            }
+            return 1;
         }
 
         private static Transform FindBoneRecursive(Transform parent, string nameSub)

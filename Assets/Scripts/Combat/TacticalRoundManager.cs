@@ -59,6 +59,7 @@ namespace FPSFramework.Combat
         public float RemainingTime { get; private set; } = 0f;
         public string LastRoundWinnerMessage { get; private set; } = "";
         public bool DidPlayerWinLastRound { get; private set; } = false;
+        public int TotalBotsThisRound { get; private set; } = 0;
 
         // Static Events
         public static event System.Action<RoundState> OnRoundStateChanged;
@@ -70,6 +71,7 @@ namespace FPSFramework.Combat
         private FPSMovementController _playerMovement;
         private FPSWeapon _playerWeapon;
         private readonly List<EnemyHumanoidAI> _activeBots = new List<EnemyHumanoidAI>();
+        private float _matchOverEnteredTime = -99f;
 
         // Audio
         private AudioSource _audioSource;
@@ -146,24 +148,31 @@ namespace FPSFramework.Combat
             PlantedC4.OnAnyC4Exploded -= HandleC4Exploded;
         }
 
-        private void FindEntities()
+        private void FindEntities(List<EnemyHumanoidAI> explicitBots = null)
         {
             if (_playerHealth == null) _playerHealth = FindAnyObjectByType<PlayerHealth>();
             if (_playerMovement == null) _playerMovement = FindAnyObjectByType<FPSMovementController>();
             if (_playerWeapon == null) _playerWeapon = FindAnyObjectByType<FPSWeapon>();
 
-            // Pastikan kedua bot prajurit (Bot A & Bot B) dijamin ada di scene
-            TacticalArenaBuilder.EnsureEnemyBotsExist();
-
-            _activeBots.Clear();
-            EnemyHumanoidAI[] bots = FindObjectsByType<EnemyHumanoidAI>();
-            foreach (var b in bots)
+            if (explicitBots != null)
             {
-                if (b != null && !b.name.Contains("Dummy"))
+                _activeBots.Clear();
+                foreach (var b in explicitBots)
                 {
-                    _activeBots.Add(b);
+                    if (b != null) _activeBots.Add(b);
                 }
             }
+            else
+            {
+                List<EnemyHumanoidAI> ensured = TacticalArenaBuilder.EnsureEnemyBotsExist(false);
+                _activeBots.Clear();
+                foreach (var b in ensured)
+                {
+                    if (b != null) _activeBots.Add(b);
+                }
+            }
+
+            TotalBotsThisRound = _activeBots.Count;
             ApplyBotDifficultyToAll();
         }
 
@@ -229,6 +238,11 @@ namespace FPSFramework.Combat
                         {
                             RemainingTime = PlantedC4.ActiveC4.RemainingTime;
                         }
+                        else if (!_bombDefused && !_bombExploded)
+                        {
+                            Debug.LogWarning("[TacticalRoundManager] ActiveC4 hilang secara tidak terduga saat bom tertanam; lanjutkan evaluasi waktu.");
+                            RemainingTime -= Time.deltaTime;
+                        }
                     }
 
                     // 1. Kondisi Bom Berhasil Dijinakkan (CT Menang Mutlak)
@@ -283,10 +297,15 @@ namespace FPSFramework.Combat
                 // 3. FASE ROUND END (3.5 Detik)
                 State = RoundState.RoundEnd;
                 RemainingTime = roundEndDuration;
+                FPSEconomyManager.Instance?.EndBuyPeriod();
                 OnRoundStateChanged?.Invoke(State);
                 LockControls(true);
 
-                yield return new WaitForSeconds(roundEndDuration);
+                while (RemainingTime > 0f)
+                {
+                    RemainingTime -= Time.deltaTime;
+                    yield return null;
+                }
 
                 // Cek Match Victory
                 if (PlayerScore >= targetRoundWins || BotScore >= targetRoundWins)
@@ -299,15 +318,22 @@ namespace FPSFramework.Combat
 
             // 4. FASE MATCH OVER
             State = RoundState.MatchOver;
+            _matchOverEnteredTime = Time.unscaledTime;
+            FPSEconomyManager.Instance?.EndBuyPeriod();
             OnRoundStateChanged?.Invoke(State);
             LockControls(true);
         }
 
         private void Update()
         {
-            // Tombol restart match saat pertandingan selesai via New Input System
-            if (State == RoundState.MatchOver)
+            // Tombol restart match saat pertandingan selesai via New Input System (dengan cooldown & guard menu)
+            if (State == RoundState.MatchOver && (Time.unscaledTime - _matchOverEnteredTime) >= 0.6f)
             {
+                if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed)
+                {
+                    return;
+                }
+
                 bool restartTriggered = (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) ||
                                        (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame);
                 if (restartTriggered)
@@ -321,9 +347,25 @@ namespace FPSFramework.Combat
         {
             StopAllCoroutines();
             PlantedC4.ClearAllPlantedC4();
+            ThrownGrenade.ClearAllActiveGrenadesAndDecals();
+            EnemyHumanoidAI.ClearDroppedC4();
+
             PlayerScore = 0;
             BotScore = 0;
             CurrentRound = 1;
+            DidPlayerWinLastRound = false;
+            LastRoundWinnerMessage = "";
+
+            FPSEconomyManager.Instance?.ResetForNewMatch();
+            FPSTacticalAnnouncer.Instance?.ResetQueueAndState();
+
+            if (_playerHealth != null)
+            {
+                _playerHealth.ResetArmorForNewRound(false);
+                _playerHealth.ResetHealthForNewRound(playerSpawnPos, Quaternion.Euler(0f, 180f, 0f));
+            }
+            FPSWeaponManager.Instance?.ResetRoundLoadout();
+
             OnScoreUpdated?.Invoke(PlayerScore, BotScore);
             StartCoroutine(MatchFlowRoutine());
         }
@@ -394,20 +436,17 @@ namespace FPSFramework.Combat
 
         private void ResetAllEntitiesForNewRound()
         {
-            // 0. Bersihkan seluruh bom tertanam & terjatuh secara instan
+            // 0. Bersihkan seluruh bom tertanam, C4 jatuh, granat aktif, dan scorch decal secara spesifik
             PlantedC4.ClearAllPlantedC4();
-            GameObject[] allObjs = FindObjectsByType<GameObject>();
-            foreach (var go in allObjs)
-            {
-                if (go != null && go.name.StartsWith("Dropped_C4_Dynamite")) Destroy(go);
-            }
+            EnemyHumanoidAI.ClearDroppedC4();
+            ThrownGrenade.ClearAllActiveGrenadesAndDecals();
 
-            // Clean Respawn Architecture: Hancurkan bot lama yang rusak/ragdoll dan spawn bot baru yang 100% segar
-            TacticalArenaBuilder.EnsureEnemyBotsExist(forceRespawn: true);
-            FindEntities();
+            // Clean Respawn Architecture: gunakan daftar bot segar langsung tanpa FindObjectsByType race deferred-Destroy
+            List<EnemyHumanoidAI> freshBots = TacticalArenaBuilder.EnsureEnemyBotsExist(forceRespawn: true);
+            FindEntities(freshBots);
 
             // Cek apakah pemain bertahan hidup di ronde sebelumnya (Save Round / Carry-over)
-            bool playerSurvived = (_playerHealth != null && !_playerHealth.IsDead);
+            bool playerSurvived = (CurrentRound > 1) && (_playerHealth != null && !_playerHealth.IsDead);
 
             // Reward Ekonomi Ronde dan buka durasi Buy Period (CS2 / Valorant style)
             if (FPSEconomyManager.Instance != null)
@@ -432,11 +471,6 @@ namespace FPSFramework.Combat
                 _playerHealth.ResetArmorForNewRound(playerSurvived);
             }
 
-            if (_playerWeapon != null)
-            {
-                _playerWeapon.ResetAmmoAndRecoil();
-            }
-
             // Reset Loadout Pemain via WeaponManager
             if (FPSWeaponManager.Instance != null)
             {
@@ -446,12 +480,13 @@ namespace FPSFramework.Combat
                 }
                 else
                 {
-                    // Pemain selamat (Save Round): amunisi diisi ulang, senjata & armor terbawa
-                    if (FPSWeaponManager.Instance.ActiveGun != null)
-                    {
-                        FPSWeaponManager.Instance.ActiveGun.ResetAmmoAndRecoil();
-                    }
+                    // Pemain selamat (Save Round): isi ulang semua senjata api walau sedang pegang Knife/Grenade
+                    FPSWeaponManager.Instance.RefillAllFirearmsAmmo();
                 }
+            }
+            else if (_playerWeapon != null)
+            {
+                _playerWeapon.ResetAmmoAndRecoil();
             }
 
             // 2. Bersihkan bekas lubang peluru di arena

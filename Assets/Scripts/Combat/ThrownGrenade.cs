@@ -28,9 +28,47 @@ namespace FPSFramework.Combat
         private Rigidbody _rb;
         private bool _hasExploded = false;
         private static AudioClip _procExplosionClip;
+        private static PhysicsMaterial _cachedBounceMat;
+        private static readonly List<ThrownGrenade> _activeGrenades = new List<ThrownGrenade>();
+        private static readonly List<GameObject> _activeScorchDecals = new List<GameObject>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRegistries()
+        {
+            _activeGrenades.Clear();
+            _activeScorchDecals.Clear();
+        }
+
+        public static void ClearAllActiveGrenadesAndDecals()
+        {
+            for (int i = _activeGrenades.Count - 1; i >= 0; i--)
+            {
+                ThrownGrenade g = _activeGrenades[i];
+                if (g != null)
+                {
+                    g._hasExploded = true;
+                    if (Application.isPlaying) Destroy(g.gameObject);
+                    else DestroyImmediate(g.gameObject);
+                }
+            }
+            _activeGrenades.Clear();
+
+            for (int i = _activeScorchDecals.Count - 1; i >= 0; i--)
+            {
+                GameObject decal = _activeScorchDecals[i];
+                if (decal != null)
+                {
+                    if (Application.isPlaying) Destroy(decal);
+                    else DestroyImmediate(decal);
+                }
+            }
+            _activeScorchDecals.Clear();
+        }
 
         private void Awake()
         {
+            if (!_activeGrenades.Contains(this)) _activeGrenades.Add(this);
+
             _rb = GetComponent<Rigidbody>();
             if (_rb != null)
             {
@@ -43,17 +81,21 @@ namespace FPSFramework.Combat
             {
                 SphereCollider sc = gameObject.AddComponent<SphereCollider>();
                 sc.radius = 0.12f;
+                col = sc;
             }
 
-            // Atur material pantulan
-            PhysicsMaterial bounceMat = new PhysicsMaterial("GrenadeBounce")
+            // Cache PhysicsMaterial agar tidak bocor per lemparan
+            if (_cachedBounceMat == null)
             {
-                bounciness = 0.45f,
-                dynamicFriction = 0.6f,
-                staticFriction = 0.6f,
-                bounceCombine = PhysicsMaterialCombine.Average
-            };
-            if (col != null) col.sharedMaterial = bounceMat;
+                _cachedBounceMat = new PhysicsMaterial("GrenadeBounce")
+                {
+                    bounciness = 0.45f,
+                    dynamicFriction = 0.6f,
+                    staticFriction = 0.6f,
+                    bounceCombine = PhysicsMaterialCombine.Average
+                };
+            }
+            if (col != null) col.sharedMaterial = _cachedBounceMat;
 
             if (_procExplosionClip == null)
             {
@@ -66,6 +108,11 @@ namespace FPSFramework.Combat
                 explosionSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/GrenadeLauncher/sfx_wpn_gl_explosion.wav");
             }
 #endif
+        }
+
+        private void OnDestroy()
+        {
+            _activeGrenades.Remove(this);
         }
 
         private void Start()
@@ -104,53 +151,63 @@ namespace FPSFramework.Combat
             // 2. Visual Ledakan (Light Flash, Fireball, Sparks, Shockwave)
             SpawnExplosionVFX(blastCenter);
 
-            // 3. AoE Damage Calculation
-            Collider[] hitColliders = Physics.OverlapSphere(blastCenter, explosionRadius);
-            HashSet<GameObject> damagedRoots = new HashSet<GameObject>();
+            // 3. AoE Damage Calculation (1 impuls per root unik, layer valid & ignore trigger)
+            int losMask = LayerMask.GetMask("Default");
+            Collider[] hitColliders = Physics.OverlapSphere(blastCenter, explosionRadius, ~0, QueryTriggerInteraction.Ignore);
+            HashSet<GameObject> processedRoots = new HashSet<GameObject>();
 
             foreach (var hitCol in hitColliders)
             {
-                if (hitCol.isTrigger) continue;
+                if (hitCol == null || hitCol.isTrigger) continue;
 
-                GameObject targetRoot = hitCol.transform.root.gameObject;
-                if (damagedRoots.Contains(targetRoot)) continue;
+                EnemyHumanoidAI bot = hitCol.GetComponentInParent<EnemyHumanoidAI>();
+                PlayerHealth player = hitCol.GetComponentInParent<PlayerHealth>();
+                IDamageable damageable = bot != null ? (IDamageable)bot : (player != null ? (IDamageable)player : hitCol.GetComponentInParent<IDamageable>());
+                GameObject entityRoot = (damageable as Component)?.gameObject ?? hitCol.transform.root.gameObject;
+
+                if (processedRoots.Contains(entityRoot)) continue;
+                processedRoots.Add(entityRoot);
 
                 // Cek Line of Sight agar granat tidak menembus dinding tebal
                 Vector3 targetCenter = hitCol.bounds.center;
                 Vector3 dir = (targetCenter - blastCenter).normalized;
                 float dist = Vector3.Distance(blastCenter, targetCenter);
 
-                if (Physics.Raycast(blastCenter, dir, out RaycastHit hit, dist, LayerMask.GetMask("Default", "Ground", "Wall")))
+                if (dist > 0.2f && Physics.Raycast(blastCenter, dir, out RaycastHit hit, dist, losMask, QueryTriggerInteraction.Ignore))
                 {
-                    if (hit.collider != hitCol && !hit.transform.IsChildOf(targetRoot.transform))
+                    if (hit.collider != hitCol && !hit.transform.IsChildOf(entityRoot.transform) && !hit.transform.IsChildOf(transform))
                     {
                         // Terhalang dinding solid
                         continue;
                     }
                 }
 
-                IDamageable damageable = hitCol.GetComponentInParent<IDamageable>();
                 if (damageable != null)
                 {
-                    float distanceRatio = Mathf.Clamp01(dist / explosionRadius);
-                    // Damage falloff: 100% di pusat, 20% di tepi lingkaran
-                    float damageToApply = Mathf.Lerp(maxDamage, maxDamage * 0.2f, distanceRatio);
-
-                    damageable.TakeDamage(damageToApply, HitboxType.Body, targetCenter, dir);
-                    damagedRoots.Add(targetRoot);
-
-                    HumanoidRagdollController ragdoll = hitCol.GetComponentInParent<HumanoidRagdollController>();
-                    if (ragdoll != null)
+                    bool alreadyDead = (bot != null && bot.IsDead) || (player != null && player.IsDead);
+                    if (!alreadyDead)
                     {
-                        ragdoll.ApplyExplosion(blastCenter, explosionForce * 1.5f, explosionRadius, 1.2f);
+                        float distanceRatio = Mathf.Clamp01(dist / explosionRadius);
+                        // Damage falloff: 100% di pusat, 20% di tepi lingkaran
+                        float damageToApply = Mathf.Lerp(maxDamage, maxDamage * 0.2f, distanceRatio);
+                        if (bot != null) bot.RegisterDamageCause(KillCause.Grenade);
+                        damageable.TakeDamage(damageToApply, HitboxType.Body, targetCenter, dir);
                     }
                 }
 
-                // Dorongan fisika Rigidbody (barel, debris)
-                Rigidbody hitRb = hitCol.GetComponentInParent<Rigidbody>();
-                if (hitRb != null && hitRb != _rb)
+                // Satu sumber impuls fisika per root unik
+                HumanoidRagdollController ragdoll = entityRoot.GetComponentInChildren<HumanoidRagdollController>();
+                if (ragdoll != null)
                 {
-                    hitRb.AddExplosionForce(explosionForce, blastCenter, explosionRadius, 1.0f, ForceMode.Impulse);
+                    ragdoll.ApplyExplosion(blastCenter, explosionForce * 1.5f, explosionRadius, 1.2f);
+                }
+                else
+                {
+                    Rigidbody hitRb = entityRoot.GetComponent<Rigidbody>();
+                    if (hitRb != null && hitRb != _rb)
+                    {
+                        hitRb.AddExplosionForce(explosionForce, blastCenter, explosionRadius, 1.0f, ForceMode.Impulse);
+                    }
                 }
             }
 
@@ -196,10 +253,14 @@ namespace FPSFramework.Combat
             Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
             Material glowMat = new Material(s);
             glowMat.color = new Color(1.0f, 0.5f, 0.1f, 1.0f);
+            ConfigureTransparentMaterial(glowMat);
             flashSphere.GetComponent<MeshRenderer>().sharedMaterial = glowMat;
 
-            // Bekas hangus (Scorch Decal) di lantai jika dekat tanah
-            if (Physics.Raycast(pos, Vector3.down, out RaycastHit groundHit, 3.0f))
+            // Bekas hangus (Scorch Decal) hanya pada permukaan lingkungan valid (abaikan trigger & entitas karakter)
+            int groundMask = LayerMask.GetMask("Default");
+            if (Physics.Raycast(pos, Vector3.down, out RaycastHit groundHit, 3.0f, groundMask, QueryTriggerInteraction.Ignore) &&
+                groundHit.collider.GetComponentInParent<PlayerHealth>() == null &&
+                groundHit.collider.GetComponentInParent<EnemyHumanoidAI>() == null)
             {
                 GameObject scorch = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 scorch.name = "Grenade_Scorch_Decal";
@@ -210,7 +271,9 @@ namespace FPSFramework.Combat
 
                 Material scorchMat = new Material(s);
                 scorchMat.color = new Color(0.08f, 0.08f, 0.08f, 0.85f);
+                ConfigureTransparentMaterial(scorchMat);
                 scorch.GetComponent<MeshRenderer>().sharedMaterial = scorchMat;
+                _activeScorchDecals.Add(scorch);
                 Destroy(scorch, 25f);
             }
 
@@ -243,10 +306,23 @@ namespace FPSFramework.Combat
                     yield return null;
                 }
 
+                Destroy(glowMat);
                 Destroy(vfxObj);
             }
 
             StaticCoroutineRunner.StartStaticCoroutine(FadeRoutine());
+        }
+
+        private static void ConfigureTransparentMaterial(Material mat)
+        {
+            if (mat == null || !mat.HasProperty("_Surface")) return;
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
+            mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = 3000;
         }
 
         private static AudioClip GenerateProceduralExplosionClip()

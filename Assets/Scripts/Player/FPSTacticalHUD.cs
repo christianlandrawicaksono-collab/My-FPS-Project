@@ -328,7 +328,7 @@ namespace FPSFramework.Player
                 IsHeadshot = isHeadshot,
                 RemainingTime = damageNumberDuration,
                 MaxDuration = damageNumberDuration,
-                Velocity = Vector3.up * floatUpSpeed + Camera.main.transform.right * Random.Range(-0.25f, 0.25f)
+                Velocity = Vector3.up * floatUpSpeed + (Camera.main != null ? Camera.main.transform.right : Vector3.right) * Random.Range(-0.25f, 0.25f)
             };
 
             _activePopups.Add(popup);

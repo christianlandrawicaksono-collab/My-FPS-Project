@@ -16,6 +16,15 @@ namespace FPSFramework.Combat
         Dead
     }
 
+    public enum KillCause
+    {
+        Weapon,
+        Knife,
+        Grenade,
+        C4,
+        Other
+    }
+
     /// <summary>
     /// Kecerdasan Buatan Bot Humanoid 3D (Mixamo Ch15):
     /// 1. Berpatroli menelusuri rute strategis di map (NavMesh atau Fallback Waypoint).
@@ -53,8 +62,25 @@ namespace FPSFramework.Combat
         // Static Events untuk Radar dan Round Management
         public static event System.Action<EnemyHumanoidAI, Vector3> OnAnyEnemyShot;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemyDied;
+        public static event System.Action<EnemyHumanoidAI, KillCause, bool> OnAnyEnemyEliminated;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemySpawned;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemyDespawned;
+        public static GameObject ActiveDroppedC4 { get; private set; }
+
+        public static void ClearDroppedC4()
+        {
+            if (ActiveDroppedC4 != null)
+            {
+                SafeDestroy(ActiveDroppedC4);
+                ActiveDroppedC4 = null;
+            }
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticDroppedC4()
+        {
+            ActiveDroppedC4 = null;
+        }
 
         public float CurrentHealth { get; private set; }
         public bool IsDead => _currentState == EnemyAIState.Dead;
@@ -64,11 +90,13 @@ namespace FPSFramework.Combat
 
         // Internal State
         private EnemyAIState _currentState = EnemyAIState.Patrol;
+        private bool _isDefendingObjective = false;
+        private KillCause _lastDamageCause = KillCause.Other;
         private Transform _playerTransform;
         private PlayerHealth _playerHealth;
         private NavMeshAgent _navAgent;
         private AudioSource _audioSource;
-        private AudioClip _procShootClip;
+        private static AudioClip _sharedProcShootClip;
         private Light _muzzleLight;
         private Animator _animator;
         private CharacterController _charController;
@@ -102,7 +130,6 @@ namespace FPSFramework.Combat
         // Ragdoll & Rotasi
         private HumanoidRagdollController _ragdoll;
         private Quaternion _baseRotation;
-        private Quaternion _flinchRotation;
         private Vector3 _initialPosition;
         private Vector3 _deathTargetPos;
         private Quaternion _deathTargetRot;
@@ -122,9 +149,9 @@ namespace FPSFramework.Combat
             {
                 _charController = gameObject.AddComponent<CharacterController>();
             }
-            _charController.radius = 0.32f;
-            _charController.height = 1.35f;
-            _charController.center = new Vector3(0f, 0.72f, 0f);
+            _charController.radius = 0.35f;
+            _charController.height = 1.75f;
+            _charController.center = new Vector3(0f, 0.875f, 0f);
             _charController.stepOffset = 0.3f;
             _charController.slopeLimit = 45f;
             _charController.minMoveDistance = 0.001f;
@@ -138,7 +165,6 @@ namespace FPSFramework.Combat
             _initialPosition = initPos;
             _lastMovePos = initPos;
             _baseRotation = transform.rotation;
-            _flinchRotation = _baseRotation;
             _deathTargetRot = _baseRotation;
             _deathTargetPos = initPos;
 
@@ -289,6 +315,7 @@ namespace FPSFramework.Combat
                         {
                             PlantedC4.SpawnPlantedC4(transform.position, transform.rotation, siteName);
                             HasC4 = false;
+                            _isDefendingObjective = true;
                             _currentState = EnemyAIState.DefendingBomb;
                             Debug.Log($"[EnemyHumanoidAI] Bot {name} successfully planted C4 at {siteName}!");
                         }
@@ -334,7 +361,7 @@ namespace FPSFramework.Combat
                     break;
 
                 case EnemyAIState.Alert:
-                    FaceTarget(_playerTransform.position);
+                    if (_playerTransform != null) FaceTarget(_playerTransform.position);
                     if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
                     if (_charController != null && _charController.enabled && !_charController.isGrounded)
                     {
@@ -342,8 +369,13 @@ namespace FPSFramework.Combat
                     }
                     if (!canSeePlayer)
                     {
-                        _currentState = EnemyAIState.Patrol;
-                        if (_navAgent != null && _navAgent.isOnNavMesh) _navAgent.isStopped = false;
+                        _currentState = (_isDefendingObjective && PlantedC4.ActiveC4 != null)
+                            ? EnemyAIState.DefendingBomb
+                            : EnemyAIState.Patrol;
+                        if (_currentState == EnemyAIState.Patrol && _navAgent != null && _navAgent.isOnNavMesh)
+                        {
+                            _navAgent.isStopped = false;
+                        }
                     }
                     else
                     {
@@ -356,7 +388,7 @@ namespace FPSFramework.Combat
                     break;
 
                 case EnemyAIState.Attack:
-                    FaceTarget(_playerTransform.position);
+                    if (_playerTransform != null) FaceTarget(_playerTransform.position);
                     if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
                     if (_charController != null && _charController.enabled && !_charController.isGrounded)
                     {
@@ -378,23 +410,29 @@ namespace FPSFramework.Combat
         private bool CheckLineOfSight()
         {
             if (_playerTransform == null) return false;
+            if (_playerHealth != null && _playerHealth.IsDead) return false;
 
             Vector3 eyePos = transform.position + Vector3.up * 1.6f;
             Vector3 targetPos = _playerTransform.position + Vector3.up * 1.3f;
             Vector3 toPlayer = targetPos - eyePos;
             float distance = toPlayer.magnitude;
 
-            if (distance > viewDistance) return false;
+            if (distance > viewDistance || distance < 0.05f) return false;
 
             // Sudut pandang (FOV)
             float angle = Vector3.Angle(transform.forward, toPlayer.normalized);
             if (angle > fieldOfView * 0.5f) return false;
 
-            // Raycast cek penghalang dinding
-            if (Physics.Raycast(eyePos, toPlayer.normalized, out RaycastHit hit, distance, visionObstacleLayers))
+            // RaycastAll mengabaikan trigger dan collider tubuh bot sendiri
+            RaycastHit[] hits = Physics.RaycastAll(eyePos, toPlayer.normalized, distance, visionObstacleLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            for (int i = 0; i < hits.Length; i++)
             {
-                // Harus mengenai player (atau child player)
-                return hit.collider.CompareTag("Player") || hit.transform.IsChildOf(_playerTransform) || hit.collider.GetComponentInParent<PlayerHealth>() != null;
+                if (hits[i].collider == null) continue;
+                if (hits[i].transform == transform || hits[i].transform.IsChildOf(transform)) continue;
+                return hits[i].collider.CompareTag("Player") ||
+                       hits[i].transform.IsChildOf(_playerTransform) ||
+                       hits[i].collider.GetComponentInParent<PlayerHealth>() != null;
             }
 
             return false;
@@ -458,8 +496,11 @@ namespace FPSFramework.Combat
                     if (wallHit.transform != transform && !wallHit.transform.IsChildOf(transform) &&
                         wallHit.collider.GetComponentInParent<PlayerHealth>() == null)
                     {
-                        // Dinding terdeteksi menghalangi rute -> langsung alihkan ke waypoint berikutnya agar tidak tersangkut
-                        _currentWaypointIndex = (_currentWaypointIndex + 1) % _patrolWaypoints.Count;
+                        // Jangan wrap kembali ke T-Spawn bila sudah di waypoint terakhir (terutama pembawa C4)
+                        if (_currentWaypointIndex < _patrolWaypoints.Count - 1)
+                        {
+                            _currentWaypointIndex++;
+                        }
                         _stuckTimer = 0f;
                     }
                 }
@@ -479,7 +520,10 @@ namespace FPSFramework.Combat
                         _stuckTimer += Time.deltaTime;
                         if (_stuckTimer > 1.2f)
                         {
-                            _currentWaypointIndex = (_currentWaypointIndex + 1) % _patrolWaypoints.Count;
+                            if (_currentWaypointIndex < _patrolWaypoints.Count - 1)
+                            {
+                                _currentWaypointIndex++;
+                            }
                             _stuckTimer = 0f;
                         }
                     }
@@ -536,7 +580,7 @@ namespace FPSFramework.Combat
         private void ExecuteSingleShot()
         {
             Vector3 muzzlePos = transform.position + transform.forward * 0.6f + Vector3.up * 1.3f;
-            Transform rifle = FindChildRecursive(transform, "Bot_Rifle");
+            Transform rifle = FindChildRecursive(transform, "Enemy_Gun_Mesh");
             if (rifle != null)
             {
                 muzzlePos = rifle.position + rifle.forward * 0.35f;
@@ -558,7 +602,7 @@ namespace FPSFramework.Combat
             }
 
             // Suara tembakan
-            AudioClip clip = shootSound != null ? shootSound : _procShootClip;
+            AudioClip clip = shootSound != null ? shootSound : _sharedProcShootClip;
             if (clip != null && _audioSource != null)
             {
                 _audioSource.pitch = Random.Range(0.95f, 1.05f);
@@ -568,14 +612,23 @@ namespace FPSFramework.Combat
             // Picu event tembakan musuh untuk Radar Taktis (Gunfire Ping)
             OnAnyEnemyShot?.Invoke(this, transform.position);
 
-            // Raycast tembakan ke pemain
-            if (Physics.Raycast(muzzlePos, shootDir, out RaycastHit hit, viewDistance * 1.2f))
+            // RaycastAll mengabaikan trigger dan collider self/sekutu bot
+            Vector3 rayOrigin = transform.position + Vector3.up * 1.45f;
+            Vector3 shotVec = (muzzlePos + shootDir * (viewDistance * 1.2f)) - rayOrigin;
+            RaycastHit[] hits = Physics.RaycastAll(rayOrigin, shotVec.normalized, shotVec.magnitude, visionObstacleLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            for (int i = 0; i < hits.Length; i++)
             {
-                PlayerHealth pHealth = hit.collider.GetComponentInParent<PlayerHealth>();
+                if (hits[i].collider == null) continue;
+                if (hits[i].transform == transform || hits[i].transform.IsChildOf(transform)) continue;
+                if (hits[i].collider.GetComponentInParent<EnemyHumanoidAI>() != null) continue;
+
+                PlayerHealth pHealth = hits[i].collider.GetComponentInParent<PlayerHealth>();
                 if (pHealth != null)
                 {
-                    pHealth.TakeDamage(damagePerShot, HitboxType.Body, hit.point, shootDir);
+                    pHealth.TakeDamage(damagePerShot, HitboxType.Body, hits[i].point, shootDir);
                 }
+                break;
             }
         }
 
@@ -586,14 +639,19 @@ namespace FPSFramework.Combat
             _muzzleLight.enabled = false;
         }
 
+        public void RegisterDamageCause(KillCause cause)
+        {
+            _lastDamageCause = cause;
+        }
+
         public void TakeDamage(float damage, HitboxType hitbox, Vector3 hitPoint, Vector3 hitDirection)
         {
-            if (IsDead) return;
+            if (IsDead || damage <= 0f) return;
 
             CurrentHealth = Mathf.Max(0f, CurrentHealth - damage);
 
-            // Bot otomatis tersadar akan lokasi pemain saat tertembak
-            if (_currentState == EnemyAIState.Patrol && _playerTransform != null)
+            // Bot otomatis tersadar akan lokasi pemain saat tertembak (baik saat Patrol maupun DefendingBomb)
+            if ((_currentState == EnemyAIState.Patrol || _currentState == EnemyAIState.DefendingBomb) && _playerTransform != null)
             {
                 _currentState = EnemyAIState.Alert;
                 _reactionTimer = 0.15f;
@@ -605,10 +663,7 @@ namespace FPSFramework.Combat
             }
             else
             {
-                // Sentakan flinch
-                Vector3 flinchAxis = Vector3.Cross(Vector3.up, hitDirection).normalized;
-                if (flinchAxis == Vector3.zero) flinchAxis = transform.right;
-                _flinchRotation = _baseRotation * Quaternion.AngleAxis(12f, flinchAxis);
+                _lastDamageCause = KillCause.Other;
             }
         }
 
@@ -655,7 +710,13 @@ namespace FPSFramework.Combat
 
         private void Die(bool wasHeadshot, Vector3 hitPoint, Vector3 hitDir)
         {
+            StopAllCoroutines();
+            _isBursting = false;
+            if (_muzzleLight != null) _muzzleLight.enabled = false;
+
             WasHeadshot = wasHeadshot;
+            KillCause cause = _lastDamageCause;
+            _lastDamageCause = KillCause.Other;
             _currentState = EnemyAIState.Dead;
             CurrentHealth = 0f;
 
@@ -710,6 +771,7 @@ namespace FPSFramework.Combat
             // Picu banner eliminasi & kill chime pada HUD pemain
             TargetDummy.TriggerElimination(gameObject.name, wasHeadshot);
 
+            OnAnyEnemyEliminated?.Invoke(this, cause, wasHeadshot);
             OnAnyEnemyDied?.Invoke(this);
 
             if (autoRespawnOnDeath)
@@ -811,12 +873,13 @@ namespace FPSFramework.Combat
             l.intensity = 2.0f;
 
             FPSWeaponManager.FixRenderersMaterials(dropped);
+            ActiveDroppedC4 = dropped;
             return dropped;
         }
 
         private bool TryHandleDroppedC4Recovery()
         {
-            GameObject dropped = GameObject.Find("Dropped_C4_Dynamite");
+            GameObject dropped = ActiveDroppedC4;
             if (dropped == null) return false;
 
             float dist = Vector3.Distance(transform.position, dropped.transform.position);
@@ -824,14 +887,23 @@ namespace FPSFramework.Combat
             if (dist <= 1.8f)
             {
                 HasC4 = true;
+                ActiveDroppedC4 = null;
                 SafeDestroy(dropped);
                 Debug.Log($"[EnemyHumanoidAI] Bot {name} mengambil C4 yang terjatuh di tanah!");
 
-                // Arahkan bot menuju Site terdekat untuk tanam bom
+                // Arahkan bot menuju Site terdekat, skip waypoint yang sudah terlewati di belakang Z bot
                 string targetSite = transform.position.x > 0 ? "Site A" : "Site B";
-                List<Vector3> route = targetSite == "Site A" ?
-                    new List<Vector3> { new Vector3(19f, 0f, 32f), new Vector3(19f, 0f, 44f), new Vector3(20f, 0f, 52f), new Vector3(21f, 0f, 59.5f) } :
-                    new List<Vector3> { new Vector3(-17f, 0f, 32f), new Vector3(-17f, 0f, 38f), new Vector3(-19.5f, 0f, 52f) };
+                List<Vector3> fullRoute = targetSite == "Site A" ?
+                    new List<Vector3> { new Vector3(19f, 0f, 32f), new Vector3(20f, 0f, 44f), new Vector3(21f, 0f, 52f), new Vector3(21f, 0f, 59.0f) } :
+                    new List<Vector3> { new Vector3(-18f, 0f, 32f), new Vector3(-17f, 0f, 40f), new Vector3(-18.5f, 0f, 51.0f) };
+                List<Vector3> route = new List<Vector3>();
+                for (int i = 0; i < fullRoute.Count; i++)
+                {
+                    if (fullRoute[i].z >= transform.position.z - 2.0f || i == fullRoute.Count - 1)
+                    {
+                        route.Add(fullRoute[i]);
+                    }
+                }
                 SetCustomWaypoints(route);
                 return true;
             }
@@ -887,7 +959,6 @@ namespace FPSFramework.Combat
             if (_charController != null) _charController.enabled = true;
 
             _baseRotation = transform.rotation;
-            _flinchRotation = _baseRotation;
             _deathTargetRot = _baseRotation;
             _deathTargetPos = transform.position;
 
@@ -964,6 +1035,8 @@ namespace FPSFramework.Combat
 
             CurrentHealth = maxHealth;
             _currentState = EnemyAIState.Patrol;
+            _isDefendingObjective = false;
+            _lastDamageCause = KillCause.Other;
             _currentWaypointIndex = 0;
             _plantProgress = 0f;
 
@@ -975,7 +1048,6 @@ namespace FPSFramework.Combat
             _initialPosition = spawnPos;
             _lastMovePos = spawnPos;
             _baseRotation = spawnRot;
-            _flinchRotation = spawnRot;
             _deathTargetRot = spawnRot;
             _deathTargetPos = spawnPos;
 
@@ -1144,7 +1216,7 @@ namespace FPSFramework.Combat
 
         private void SetupMuzzleLight()
         {
-            Transform rifle = FindChildRecursive(transform, "Bot_Rifle");
+            Transform rifle = FindChildRecursive(transform, "Enemy_Gun_Mesh");
             Transform parentObj = rifle != null ? rifle : transform;
 
             GameObject lightObj = new GameObject("Bot_MuzzleLight");
@@ -1161,6 +1233,7 @@ namespace FPSFramework.Combat
 
         private void GenerateProceduralShootSound()
         {
+            if (_sharedProcShootClip != null) return;
             const int sampleRate = 44100;
             int sampleCount = Mathf.RoundToInt(sampleRate * 0.10f);
             float[] data = new float[sampleCount];
@@ -1174,8 +1247,8 @@ namespace FPSFramework.Combat
                 data[s] = (tone * 0.7f + noise) * decay;
             }
 
-            _procShootClip = AudioClip.Create("Procedural_EnemyShot", sampleCount, 1, sampleRate, false);
-            _procShootClip.SetData(data, 0);
+            _sharedProcShootClip = AudioClip.Create("Procedural_EnemyShot", sampleCount, 1, sampleRate, false);
+            _sharedProcShootClip.SetData(data, 0);
         }
 
         private void OnGUI()

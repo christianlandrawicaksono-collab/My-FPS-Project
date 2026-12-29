@@ -53,7 +53,12 @@ namespace FPSFramework.Combat
             UnityEditor.EditorApplication.delayCall += () =>
             {
                 if (Application.isPlaying) return;
-                EnsureMapAndBotInScene();
+                // Hanya cek non-destruktif saat Editor dibuka; jangan men-dirty scene otomatis bila arena sudah ada.
+                Scene activeScene = SceneManager.GetActiveScene();
+                if (activeScene.name == "Training" && GameObject.Find(ArenaRootName) == null)
+                {
+                    EnsureMapAndBotInScene();
+                }
             };
         }
 
@@ -225,7 +230,8 @@ namespace FPSFramework.Combat
 
             CreateBlock(mapRoot.transform, "Divider_Mid_LongA_1", new Vector3(12f, 2.5f, 20f), new Vector3(1.2f, 5f, 20f), stuccoMat);
             CreateBlock(mapRoot.transform, "Divider_Mid_LongA_Arch", new Vector3(12f, 4.5f, 32f), new Vector3(1.2f, 1f, 4f), stoneMat);
-            CreateBlock(mapRoot.transform, "Divider_Mid_LongA_2", new Vector3(12f, 2.5f, 48f), new Vector3(1.2f, 5f, 28f), brickMat);
+            // Segmen utara hanya di utara Balcony (Z[57.8..62.2]); segmen Z[35..57.75] sudah tertutup Apartments & Balcony
+            CreateBlock(mapRoot.transform, "Divider_Mid_LongA_North", new Vector3(12f, 2.5f, 60f), new Vector3(1.2f, 5f, 4.4f), brickMat);
 
             // ==========================================
             // 1. T-SPAWN (PIAZZA DEL VILLAGGIO: Z = -4 s/d 12)
@@ -295,10 +301,9 @@ namespace FPSFramework.Combat
             // ==========================================
             CreateBlock(mapRoot.transform, "BSite_Courtyard_Floor", new Vector3(-20f, 0.02f, 51f), new Vector3(16f, 0.05f, 26f), interiorMat);
 
-            // LANDMARK UTAMA: STONE FOUNTAIN DI TITIK PUSAT BOMBSITE B!
-            GameObject fountainObj = SpawnPrefab(mapRoot.transform, "Inferno_Fountain_SiteB", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Fountain.prefab", new Vector3(-19.5f, 0f, 52f), Quaternion.identity, Vector3.one * 1.35f, stoneMat);
-            // Tambahkan platform batu dasar sebagai undakan air mancur
-            SpawnPrefab(mapRoot.transform, "BSite_Fountain_Platform", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Platform.prefab", new Vector3(-19.5f, 0f, 52f), Quaternion.identity, new Vector3(3.5f, 0.35f, 3.5f), stoneMat);
+            // LANDMARK UTAMA: STONE FOUNTAIN digeser ke sudut barat laut courtyard agar PlantZone_B bebas obstacle!
+            SpawnPrefab(mapRoot.transform, "Inferno_Fountain_SiteB", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Fountain.prefab", new Vector3(-23.5f, 0f, 57.0f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "BSite_Fountain_Platform", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Platform.prefab", new Vector3(-23.5f, 0f, 57.0f), Quaternion.identity, new Vector3(3.2f, 0.3f, 3.2f), stoneMat);
 
             // RUINS & CHURCH COLONNADE (Pilar batu kuno di sisi Utara dan Timur Site B)
             SpawnPrefab(mapRoot.transform, "BSite_Pillar_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-26f, 0f, 62f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
@@ -314,17 +319,17 @@ namespace FPSFramework.Combat
             SpawnWoodCrate(mapRoot.transform, "BSite_Coffin_2", "Crate_05", new Vector3(-14f, 1.7f, 48f), Vector3.one * 1.2f, _woodDarkMat);
             SpawnWoodCrate(mapRoot.transform, "BSite_Coffin_3", "Crate_09", new Vector3(-14f, 0.6f, 49.5f), Vector3.one * 1.3f, _woodDarkMat);
 
-            // 1st / 2nd Oranges & Construction Box
-            SpawnWoodCrate(mapRoot.transform, "BSite_Oranges_Box_1", "Crate_04", new Vector3(-25f, 0.6f, 56f), Vector3.one * 1.3f, _woodBrightMat);
-            SpawnWoodCrate(mapRoot.transform, "BSite_Oranges_Box_2", "Crate_08", new Vector3(-25f, 1.6f, 56f), Vector3.one * 1.1f, _woodDarkMat);
+            // 1st / 2nd Oranges & Construction Box (digeser menjauh dari air mancur baru)
+            SpawnWoodCrate(mapRoot.transform, "BSite_Oranges_Box_1", "Crate_04", new Vector3(-26.8f, 0.6f, 59.5f), Vector3.one * 1.3f, _woodBrightMat);
+            SpawnWoodCrate(mapRoot.transform, "BSite_Oranges_Box_2", "Crate_08", new Vector3(-26.8f, 1.6f, 59.5f), Vector3.one * 1.1f, _woodDarkMat);
             CreateBarrelCluster(mapRoot.transform, "BSite_Barrels_Oranges", new Vector3(-26.5f, 0f, 53f), barrelDarkMat, barrelRedMat);
 
-            // BOMB PLANT ZONE SITE B (Berpusat di sekitar Fountain)
-            GameObject pzBFloor = CreateBlock(mapRoot.transform, "PlantZone_B_FloorPlate", new Vector3(-19.5f, 0.03f, 52f), new Vector3(9.0f, 0.06f, 9.0f), plantHazardMat);
+            // BOMB PLANT ZONE SITE B (Area terbuka bebas obstacle >= 6m x 6m)
+            GameObject pzBFloor = CreateBlock(mapRoot.transform, "PlantZone_B_FloorPlate", new Vector3(-18.5f, 0.03f, 51.0f), new Vector3(6.0f, 0.06f, 6.0f), plantHazardMat);
             PlantZone pzB = pzBFloor.AddComponent<PlantZone>();
-            pzB.ConfigureZone("Site B", new Vector3(9.0f, 3.5f, 9.0f));
-            CreateCornerHazardBrackets(mapRoot.transform, "SiteB_HazardBracket", new Vector3(-19.5f, 0.06f, 52f), new Vector3(9.0f, 0.06f, 9.0f), bollardYellowMat, barrelDarkMat);
-            CreateTacticalZoneSign(mapRoot.transform, "SiteB_WallSign", new Vector3(-27.4f, 2.5f, 52f), "B", new Color(0.2f, 0.8f, 0.95f));
+            pzB.ConfigureZone("Site B", new Vector3(6.0f, 3.5f, 6.0f));
+            CreateCornerHazardBrackets(mapRoot.transform, "SiteB_HazardBracket", new Vector3(-18.5f, 0.06f, 51.0f), new Vector3(6.0f, 0.06f, 6.0f), bollardYellowMat, barrelDarkMat);
+            CreateTacticalZoneSign(mapRoot.transform, "SiteB_WallSign", new Vector3(-29.2f, 2.8f, 52f), "B", new Color(0.2f, 0.8f, 0.95f));
             Transform signB = mapRoot.transform.Find("SiteB_WallSign");
             if (signB != null) signB.localRotation = Quaternion.Euler(0f, 90f, 0f);
 
@@ -385,9 +390,9 @@ namespace FPSFramework.Combat
             // Undakan transisi di dasar tangga
             CreateBlock(mapRoot.transform, "Aps_Stairs_BottomLanding", new Vector3(10.0f, 0.1f, 27.5f), new Vector3(stairWidth + 0.4f, 0.2f, 1.0f), groundMat);
 
-            // Smooth Incline Collider menyatu tepat di atas anak tangga batu untuk jalan yang mulus
+            // Smooth Incline Collider flush dengan puncak dek lantai 2 (top Y = 3.175m)
             CreateInvisibleRamp(mapRoot.transform, "Aps_Stairs_SmoothRamp",
-                new Vector3(10.0f, totalRise * 0.5f + 0.05f, (stairStartZ + stairEndZ) * 0.5f),
+                new Vector3(10.0f, totalRise * 0.5f + 0.10f, (stairStartZ + stairEndZ) * 0.5f),
                 new Vector3(-23.2f, 0f, 0f),
                 new Vector3(stairWidth, 0.15f, 7.65f));
 
@@ -420,10 +425,10 @@ namespace FPSFramework.Combat
             CreateBlock(mapRoot.transform, "Aps_Wall_South_R", new Vector3(12.1f, 4.5f, 35.0f), new Vector3(2.0f, 3.0f, 0.4f), stuccoMat);
             CreateBlock(mapRoot.transform, "Aps_Wall_South_Top", new Vector3(10.0f, 5.6f, 35.0f), new Vector3(2.2f, 0.8f, 0.4f), stuccoMat);
 
-            // Lantai 2: Dinding Utara dengan pintu keluar menuju balkon Site A
+            // Lantai 2: Dinding Utara dengan pintu keluar menuju balkon Site A (tutup penuh celah lintel X[10.1..12.7])
             CreateBlock(mapRoot.transform, "Aps_Wall_North_L", new Vector3(8.5f, 4.5f, 52.0f), new Vector3(3.2f, 3.0f, 0.4f), stuccoMat);
             CreateBlock(mapRoot.transform, "Aps_Wall_North_R", new Vector3(13.0f, 4.5f, 52.0f), new Vector3(0.6f, 3.0f, 0.4f), stuccoMat);
-            CreateBlock(mapRoot.transform, "Aps_Wall_North_Top", new Vector3(11.1f, 5.6f, 52.0f), new Vector3(2.0f, 0.8f, 0.4f), stuccoMat);
+            CreateBlock(mapRoot.transform, "Aps_Wall_North_Top", new Vector3(11.4f, 5.6f, 52.0f), new Vector3(2.6f, 0.8f, 0.4f), stuccoMat);
 
             // Tactical Cover dan Pencahayaan di dalam lorong apartemen
             SpawnWoodCrate(mapRoot.transform, "Aps_Hall_Crate_1", "Crate_04", new Vector3(8.5f, 3.6f, 40.0f), Vector3.one * 1.1f, _woodBrightMat);
@@ -478,17 +483,17 @@ namespace FPSFramework.Combat
             SpawnWoodCrate(mapRoot.transform, "SiteA_Pit_Crate_1", "Crate_02", new Vector3(26f, 0.6f, 42f), Vector3.one * 1.3f, _woodBrightMat);
             SpawnWoodCrate(mapRoot.transform, "SiteA_Pit_Crate_2", "Crate_07", new Vector3(26f, 1.6f, 42f), Vector3.one * 1.1f, _woodDarkMat);
 
-            // TRIPLE BOX (Tumpukan peti kayu di pusat Site A sebagai cover utama saat planting)
-            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_1", "Crate_01", new Vector3(20f, 0.6f, 57f), Vector3.one * 1.4f, _woodBrightMat);
-            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_2", "Crate_03", new Vector3(22f, 0.6f, 57f), Vector3.one * 1.4f, _woodBrightMat);
-            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_3", "Crate_05", new Vector3(21f, 1.7f, 57f), Vector3.one * 1.3f, _woodDarkMat);
+            // TRIPLE BOX (digeser ke z=55.5 agar area planting & defuse Site A lebih lega)
+            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_1", "Crate_01", new Vector3(20f, 0.6f, 55.5f), Vector3.one * 1.4f, _woodBrightMat);
+            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_2", "Crate_03", new Vector3(22f, 0.6f, 55.5f), Vector3.one * 1.4f, _woodBrightMat);
+            SpawnWoodCrate(mapRoot.transform, "SiteA_Triple_3", "Crate_05", new Vector3(21f, 1.7f, 55.5f), Vector3.one * 1.3f, _woodDarkMat);
 
             // BOMB PLANT ZONE SITE A
-            GameObject pzAFloor = CreateBlock(mapRoot.transform, "PlantZone_A_FloorPlate", new Vector3(21f, 0.03f, 58.5f), new Vector3(8.5f, 0.06f, 7.5f), plantHazardMat);
+            GameObject pzAFloor = CreateBlock(mapRoot.transform, "PlantZone_A_FloorPlate", new Vector3(21f, 0.03f, 59.0f), new Vector3(8.0f, 0.06f, 6.5f), plantHazardMat);
             PlantZone pzA = pzAFloor.AddComponent<PlantZone>();
-            pzA.ConfigureZone("Site A", new Vector3(8.5f, 3.5f, 7.5f));
-            CreateCornerHazardBrackets(mapRoot.transform, "SiteA_HazardBracket", new Vector3(21f, 0.06f, 58.5f), new Vector3(8.5f, 0.06f, 7.5f), bollardYellowMat, barrelDarkMat);
-            CreateTacticalZoneSign(mapRoot.transform, "SiteA_WallSign", new Vector3(21f, 2.5f, 65.5f), "A", new Color(0.95f, 0.75f, 0.1f));
+            pzA.ConfigureZone("Site A", new Vector3(8.0f, 3.5f, 6.5f));
+            CreateCornerHazardBrackets(mapRoot.transform, "SiteA_HazardBracket", new Vector3(21f, 0.06f, 59.0f), new Vector3(8.0f, 0.06f, 6.5f), bollardYellowMat, barrelDarkMat);
+            CreateTacticalZoneSign(mapRoot.transform, "SiteA_WallSign", new Vector3(21f, 2.8f, 69.2f), "A", new Color(0.95f, 0.75f, 0.1f));
 
             // ==========================================
             // 7. CT SPAWN COMMAND OUTPOST & SPEEDWAY (Z = 64 s/d 70, X = -12 s/d 12)
@@ -587,25 +592,34 @@ namespace FPSFramework.Combat
         private static void EnsureCollider(GameObject obj)
         {
             if (obj == null) return;
-            Collider col = obj.GetComponentInChildren<Collider>();
-            if (col == null)
+            Collider existingCol = obj.GetComponentInChildren<Collider>();
+            if (existingCol != null) return;
+
+            MeshFilter[] meshFilters = obj.GetComponentsInChildren<MeshFilter>(true);
+            bool addedAny = false;
+            foreach (var mf in meshFilters)
             {
-                MeshFilter mf = obj.GetComponentInChildren<MeshFilter>();
-                if (mf != null && mf.sharedMesh != null)
+                if (mf != null && mf.sharedMesh != null && mf.GetComponent<Collider>() == null)
                 {
-                    MeshCollider mc = obj.AddComponent<MeshCollider>();
+                    MeshCollider mc = mf.gameObject.AddComponent<MeshCollider>();
                     mc.sharedMesh = mf.sharedMesh;
+                    addedAny = true;
                 }
-                else
+            }
+
+            if (!addedAny)
+            {
+                Renderer r = obj.GetComponentInChildren<Renderer>();
+                if (r != null)
                 {
-                    Renderer r = obj.GetComponentInChildren<Renderer>();
-                    if (r != null)
-                    {
-                        BoxCollider box = obj.AddComponent<BoxCollider>();
-                        box.center = obj.transform.InverseTransformPoint(r.bounds.center);
-                        Vector3 sz = obj.transform.InverseTransformVector(r.bounds.size);
-                        box.size = new Vector3(Mathf.Abs(sz.x), Mathf.Abs(sz.y), Mathf.Abs(sz.z));
-                    }
+                    BoxCollider box = r.gameObject.AddComponent<BoxCollider>();
+                    box.center = r.transform.InverseTransformPoint(r.bounds.center);
+                    Vector3 worldSize = r.bounds.size;
+                    Vector3 lossy = r.transform.lossyScale;
+                    box.size = new Vector3(
+                        lossy.x != 0f ? worldSize.x / Mathf.Abs(lossy.x) : worldSize.x,
+                        lossy.y != 0f ? worldSize.y / Mathf.Abs(lossy.y) : worldSize.y,
+                        lossy.z != 0f ? worldSize.z / Mathf.Abs(lossy.z) : worldSize.z);
                 }
             }
         }
@@ -790,10 +804,12 @@ namespace FPSFramework.Combat
             }
         }
 
-        public static void EnsureEnemyBotsExist(bool forceRespawn = false)
+        public static List<EnemyHumanoidAI> EnsureEnemyBotsExist(bool forceRespawn = false)
         {
             // Bersihkan dummy cyan, tombol mode, dan objek melayang di void
             CleanupStrayObjects();
+
+            List<EnemyHumanoidAI> spawnedBots = new List<EnemyHumanoidAI>(2);
 
             // Setup Bot A (T Attacker pembawa C4 menuju Site A Graveyard & Triple Box)
             List<Vector3> waypointsA = new List<Vector3>
@@ -804,11 +820,12 @@ namespace FPSFramework.Combat
                 new Vector3(19f, 0f, 32f),     // Long A Connector A area
                 new Vector3(20f, 0f, 44f),     // Long A North
                 new Vector3(21f, 0f, 52f),     // Site A Entrance
-                new Vector3(21f, 0f, 58.5f)    // Site A Plant Zone (Triple Box)
+                new Vector3(21f, 0f, 59.0f)    // Site A Plant Zone (area terbuka di utara Triple Box)
             };
-            CreateSingleEnemyBot("Enemy_Bot_Soldier_A", new Vector3(4f, 0f, 2f), waypointsA, hasC4: true, forceRespawn: forceRespawn);
+            EnemyHumanoidAI botA = CreateSingleEnemyBot("Enemy_Bot_Soldier_A", new Vector3(4f, 0f, 2f), waypointsA, hasC4: true, forceRespawn: forceRespawn);
+            if (botA != null) spawnedBots.Add(botA);
 
-            // Setup Bot B (T Attacker pendukung menuju Banana dan Site B Fountain)
+            // Setup Bot B (T Attacker pendukung menuju Banana dan Site B bebas air mancur)
             List<Vector3> waypointsB = new List<Vector3>
             {
                 new Vector3(-4f, 0f, 2f),      // T-Spawn Base
@@ -816,12 +833,15 @@ namespace FPSFramework.Combat
                 new Vector3(-20f, 0f, 22f),    // Banana Choke
                 new Vector3(-18f, 0f, 32f),    // Banana Car / Half-Wall
                 new Vector3(-17f, 0f, 40f),    // Site B Ruins Entrance
-                new Vector3(-19.5f, 0f, 52f)   // Site B Plant Zone (Fountain)
+                new Vector3(-18.5f, 0f, 51.0f) // Site B Plant Zone (bersih dari air mancur)
             };
-            CreateSingleEnemyBot("Enemy_Bot_Soldier_B", new Vector3(-4f, 0f, 2f), waypointsB, hasC4: false, forceRespawn: forceRespawn);
+            EnemyHumanoidAI botB = CreateSingleEnemyBot("Enemy_Bot_Soldier_B", new Vector3(-4f, 0f, 2f), waypointsB, hasC4: false, forceRespawn: forceRespawn);
+            if (botB != null) spawnedBots.Add(botB);
+
+            return spawnedBots;
         }
 
-        private static void CreateSingleEnemyBot(string botName, Vector3 spawnPos, List<Vector3> waypoints, bool hasC4 = false, bool forceRespawn = false)
+        private static EnemyHumanoidAI CreateSingleEnemyBot(string botName, Vector3 spawnPos, List<Vector3> waypoints, bool hasC4 = false, bool forceRespawn = false)
         {
             GameObject existingBot = GameObject.Find(botName);
             if (existingBot != null)
@@ -841,27 +861,13 @@ namespace FPSFramework.Combat
                         existingBot.transform.position = p;
                     }
 
-                    Transform rightHand = FindBoneRecursive(existingBot.transform, "RightHand");
-                    if (rightHand != null)
-                    {
-                        for (int i = rightHand.childCount - 1; i >= 0; i--)
-                        {
-                            Transform child = rightHand.GetChild(i);
-                            if (child.name.StartsWith("Bot_AK_Model") || child.name.StartsWith("Enemy_Gun_Mesh"))
-                            {
-                                if (Application.isPlaying) Destroy(child.gameObject);
-                                else DestroyImmediate(child.gameObject);
-                            }
-                        }
-                    }
-
                     EnemyHumanoidAI existingAI = existingBot.GetComponent<EnemyHumanoidAI>();
                     if (existingAI != null)
                     {
                         existingAI.SetPatrolWaypoints(waypoints);
                         existingAI.HasC4 = hasC4;
                     }
-                    return;
+                    return existingAI;
                 }
             }
 
@@ -870,9 +876,9 @@ namespace FPSFramework.Combat
             botObj.transform.rotation = Quaternion.identity;
 
             CharacterController cc = botObj.AddComponent<CharacterController>();
-            cc.height = 1.8f;
-            cc.radius = 0.4f;
-            cc.center = new Vector3(0f, 0.9f, 0f);
+            cc.height = 1.75f;
+            cc.radius = 0.35f;
+            cc.center = new Vector3(0f, 0.875f, 0f);
 
             Shader urpShader = _cachedUrpShader != null ? _cachedUrpShader : (Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
             bool meshSpawned = false;
@@ -881,7 +887,9 @@ namespace FPSFramework.Combat
             GameObject mixamoFbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Characters/Mixamo/Idle.fbx");
             if (mixamoFbx != null)
             {
-                GameObject mixamoMesh = (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(mixamoFbx, botObj.transform);
+                GameObject mixamoMesh = Application.isPlaying
+                    ? Instantiate(mixamoFbx, botObj.transform)
+                    : (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(mixamoFbx, botObj.transform);
                 mixamoMesh.name = "Bot_MixamoMesh";
                 mixamoMesh.transform.localPosition = Vector3.zero;
                 mixamoMesh.transform.localRotation = Quaternion.identity;
@@ -934,10 +942,21 @@ namespace FPSFramework.Combat
                 visorObj.GetComponent<MeshRenderer>().sharedMaterial = visorMat;
             }
 
+            // Tempel senjata ke tulang RightHand agar tidak mengambang saat animasi & ragdoll mati
+            Transform rightHandBone = FindBoneRecursive(botObj.transform, "RightHand");
             GameObject gunObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
             gunObj.name = "Enemy_Gun_Mesh";
-            gunObj.transform.SetParent(botObj.transform, false);
-            gunObj.transform.localPosition = new Vector3(0.35f, 1.0f, 0.5f);
+            if (rightHandBone != null)
+            {
+                gunObj.transform.SetParent(rightHandBone, false);
+                gunObj.transform.localPosition = new Vector3(0.05f, 0.08f, 0.22f);
+                gunObj.transform.localRotation = Quaternion.identity;
+            }
+            else
+            {
+                gunObj.transform.SetParent(botObj.transform, false);
+                gunObj.transform.localPosition = new Vector3(0.35f, 1.0f, 0.5f);
+            }
             gunObj.transform.localScale = new Vector3(0.1f, 0.15f, 0.7f);
             SafeDestroy(gunObj.GetComponent<Collider>());
 
@@ -952,6 +971,7 @@ namespace FPSFramework.Combat
             ai.HasC4 = hasC4;
 
             Debug.Log($"[TacticalArenaBuilder] Bot '{botName}' berhasil di-spawn di {spawnPos}. hasC4: {hasC4}");
+            return ai;
         }
 
         private static Transform FindBoneRecursive(Transform parent, string boneName)
@@ -1065,7 +1085,27 @@ namespace FPSFramework.Combat
             CreateBlock(signRoot.transform, "Backboard", Vector3.zero, new Vector3(1.8f, 1.2f, 0.12f), boardMat);
             CreateBlock(signRoot.transform, "Border_Top", new Vector3(0f, 0.55f, 0.07f), new Vector3(1.7f, 0.08f, 0.08f), glowMat);
             CreateBlock(signRoot.transform, "Border_Bot", new Vector3(0f, -0.55f, 0.07f), new Vector3(1.7f, 0.08f, 0.08f), glowMat);
-            CreateBlock(signRoot.transform, "Letter_Icon", new Vector3(0f, 0f, 0.08f), new Vector3(0.55f, 0.75f, 0.06f), glowMat);
+
+            if (!string.IsNullOrEmpty(letter) && letter.Contains("A"))
+            {
+                CreateBlock(signRoot.transform, "A_Left", new Vector3(-0.22f, 0f, 0.08f), new Vector3(0.12f, 0.75f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "A_Right", new Vector3(0.22f, 0f, 0.08f), new Vector3(0.12f, 0.75f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "A_Top", new Vector3(0f, 0.32f, 0.08f), new Vector3(0.56f, 0.12f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "A_Mid", new Vector3(0f, -0.02f, 0.08f), new Vector3(0.46f, 0.11f, 0.06f), glowMat);
+            }
+            else if (!string.IsNullOrEmpty(letter) && letter.Contains("B"))
+            {
+                CreateBlock(signRoot.transform, "B_Stem", new Vector3(-0.22f, 0f, 0.08f), new Vector3(0.12f, 0.75f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "B_Top", new Vector3(0f, 0.32f, 0.08f), new Vector3(0.52f, 0.11f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "B_Mid", new Vector3(0f, 0f, 0.08f), new Vector3(0.52f, 0.11f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "B_Bot", new Vector3(0f, -0.32f, 0.08f), new Vector3(0.52f, 0.11f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "B_RightTop", new Vector3(0.22f, 0.16f, 0.08f), new Vector3(0.11f, 0.25f, 0.06f), glowMat);
+                CreateBlock(signRoot.transform, "B_RightBot", new Vector3(0.22f, -0.16f, 0.08f), new Vector3(0.11f, 0.25f, 0.06f), glowMat);
+            }
+            else
+            {
+                CreateBlock(signRoot.transform, "Letter_Icon", new Vector3(0f, 0f, 0.08f), new Vector3(0.55f, 0.75f, 0.06f), glowMat);
+            }
         }
     }
 }

@@ -75,6 +75,7 @@ namespace FPSFramework.Player
         public FPSWeapon PrimaryGun => _primaryGun;
         public FPSWeapon SniperGun => _sniperGun;
         public FPSWeapon RifleGun => _rifleGun;
+        public FPSWeapon SecondaryGun => _secondaryGun;
         public int GrenadeCount { get; private set; } = 1;
         public int FragGrenades => GrenadeCount;
         public bool HasC4 { get; set; } = false;
@@ -94,6 +95,7 @@ namespace FPSFramework.Player
         private Camera _mainCamera;
         private Transform _weaponSwayTransform;
         private Coroutine _switchRoutine;
+        private Coroutine _autoSwitchRoutine;
         private float _nextThrowTime;
         private float _nextScrollSwitchTime;
         private AudioSource _managerAudioSource;
@@ -495,8 +497,9 @@ namespace FPSFramework.Player
 
             if (primaryRifleObj != null) primaryRifleObj.SetActive(false);
 
-            if (CurrentSlot == WeaponSlot.Primary)
+            if (CurrentSlot == WeaponSlot.Primary || IsSwitching)
             {
+                if (_switchRoutine != null) { StopCoroutine(_switchRoutine); _switchRoutine = null; IsSwitching = false; }
                 SelectSlotImmediate(WeaponSlot.Primary);
             }
             else
@@ -518,8 +521,9 @@ namespace FPSFramework.Player
 
             if (primarySniperObj != null) primarySniperObj.SetActive(false);
 
-            if (CurrentSlot == WeaponSlot.Primary)
+            if (CurrentSlot == WeaponSlot.Primary || IsSwitching)
             {
+                if (_switchRoutine != null) { StopCoroutine(_switchRoutine); _switchRoutine = null; IsSwitching = false; }
                 SelectSlotImmediate(WeaponSlot.Primary);
             }
             else
@@ -710,7 +714,9 @@ namespace FPSFramework.Player
 
         private void HandleSlotSwitchInput()
         {
-            if (IsSwitching) return;
+            if (IsSwitching || WeaponsLocked) return;
+            if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) return;
+            if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) return;
 
             // Tombol angka 1, 2, 3, 4, 5 via New Input System
             if (Keyboard.current != null)
@@ -938,6 +944,7 @@ namespace FPSFramework.Player
             OnAnyGrenadeThrown?.Invoke();
 
             Camera cam = _mainCamera != null ? _mainCamera : Camera.main;
+            if (cam == null) return;
             Vector3 spawnPos = cam.transform.position + cam.transform.forward * 0.5f + cam.transform.right * 0.15f;
             Vector3 throwDir = cam.transform.forward + cam.transform.up * 0.08f;
             throwDir.Normalize();
@@ -985,13 +992,22 @@ namespace FPSFramework.Player
 
             // Sembunyikan viewmodel granat dan otomatis ganti ke senjata utama
             if (grenadeViewmodelObj != null) grenadeViewmodelObj.SetActive(false);
-            StartCoroutine(AutoSwitchAfterThrowRoutine());
+            if (_autoSwitchRoutine != null) StopCoroutine(_autoSwitchRoutine);
+            _autoSwitchRoutine = StartCoroutine(AutoSwitchAfterThrowRoutine());
         }
 
         private IEnumerator AutoSwitchAfterThrowRoutine()
         {
             yield return new WaitForSeconds(0.35f);
-            SwitchToSlot(WeaponSlot.Primary);
+            while (IsSwitching)
+            {
+                yield return null;
+            }
+            _autoSwitchRoutine = null;
+            if (CurrentSlot == WeaponSlot.Grenade && GrenadeCount <= 0)
+            {
+                SwitchToSlot(WeaponSlot.Primary);
+            }
         }
 
         /// <summary>
@@ -1004,12 +1020,34 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
-        /// Mengatur ulang loadout senjata dan amunisi saat awal ronde baru.
+        /// Mengisi ulang amunisi seluruh senjata api (save-round) tanpa mengganggu coroutine VFX atau slot aktif.
+        /// </summary>
+        public void RefillAllFirearmsAmmo()
+        {
+            if (_rifleGun != null) _rifleGun.RefillAmmoOnly();
+            if (_sniperGun != null) _sniperGun.RefillAmmoOnly();
+            if (_secondaryGun != null) _secondaryGun.RefillAmmoOnly();
+        }
+
+        /// <summary>
+        /// Mengatur ulang loadout senjata dan amunisi saat awal ronde baru (dipanggil saat gugur / restart).
         /// </summary>
         public void ResetRoundLoadout()
         {
+            if (_switchRoutine != null) { StopCoroutine(_switchRoutine); _switchRoutine = null; }
+            if (_autoSwitchRoutine != null) { StopCoroutine(_autoSwitchRoutine); _autoSwitchRoutine = null; }
+            IsSwitching = false;
+
             GrenadeCount = startingGrenadeCount;
             OnGrenadeCountChanged?.Invoke(GrenadeCount);
+
+            // Reset senjata utama kembali ke Rifle (cegah pemain mati menyimpan AWP gratis)
+            if (primaryRifleObj != null)
+            {
+                CurrentPrimaryType = PrimaryWeaponType.Rifle;
+                primaryWeaponObj = primaryRifleObj;
+                _primaryGun = _rifleGun;
+            }
 
             if (_rifleGun != null) _rifleGun.ResetAmmoAndRecoil();
             if (_sniperGun != null) _sniperGun.ResetAmmoAndRecoil();

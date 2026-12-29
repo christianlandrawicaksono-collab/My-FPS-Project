@@ -52,3 +52,7 @@ sysinfo.txt
 # OS Generated
 .DS_Store
 Thumbs.db
+
+# Local AI agent customizations & internal docs (keep local only)
+.agents/
+docs/

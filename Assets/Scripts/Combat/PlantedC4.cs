@@ -46,7 +46,10 @@ namespace FPSFramework.Combat
         private AudioClip _beepClip;
         private AudioClip _defuseClickClip;
         private float _nextBeepTime = 0f;
+        private float _nextDefuseClickTime = 0f;
         private Transform _playerTransform;
+        private PlayerHealth _playerHealth;
+        private bool _defuseLockedWeapon = false;
 
         public static PlantedC4 SpawnPlantedC4(Vector3 position, Quaternion rotation, string site)
         {
@@ -141,7 +144,11 @@ namespace FPSFramework.Combat
         private void Start()
         {
             GameObject playerObj = GameObject.Find("Player_Capsule");
-            if (playerObj != null) _playerTransform = playerObj.transform;
+            if (playerObj != null)
+            {
+                _playerTransform = playerObj.transform;
+                _playerHealth = playerObj.GetComponent<PlayerHealth>();
+            }
 
             OnAnyC4Planted?.Invoke(this, SiteName);
         }
@@ -205,30 +212,59 @@ namespace FPSFramework.Combat
             if (_playerTransform == null)
             {
                 GameObject p = GameObject.Find("Player_Capsule");
-                if (p != null) _playerTransform = p.transform;
+                if (p != null)
+                {
+                    _playerTransform = p.transform;
+                    _playerHealth = p.GetComponent<PlayerHealth>();
+                }
                 if (_playerTransform == null) return;
             }
 
+            bool canAct = Time.timeScale > 0f &&
+                          (_playerHealth == null || !_playerHealth.IsDead) &&
+                          (FPSFramework.UI.FPSMenuManager.Instance == null || FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) &&
+                          (FPSEconomyManager.Instance == null || !FPSEconomyManager.Instance.IsBuyMenuOpen);
+
             float dist = Vector3.Distance(transform.position, _playerTransform.position);
             bool isNearby = dist <= defuseRange;
+            bool isPressingE = canAct && (Keyboard.current != null && Keyboard.current.eKey.isPressed);
+            bool hasLOS = false;
 
-            // Tahan tombol E untuk defuse via New Input System
-            bool isPressingE = (Keyboard.current != null && Keyboard.current.eKey.isPressed);
+            if (isNearby && isPressingE)
+            {
+                Vector3 eyePos = _playerTransform.position + Vector3.up * 1.4f;
+                Vector3 targetPos = transform.position + Vector3.up * 0.2f;
+                Vector3 toBomb = targetPos - eyePos;
+                float rayDist = toBomb.magnitude;
+                if (!Physics.Raycast(eyePos, toBomb.normalized, out RaycastHit hit, rayDist, LayerMask.GetMask("Default"), QueryTriggerInteraction.Ignore) ||
+                    hit.transform == transform || hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(_playerTransform))
+                {
+                    hasLOS = true;
+                }
+            }
 
             // Deteksi kepemilikan Defuse Kit (CS2 / Valorant rule: 5s with kit, 10s without kit)
             float requiredDefuseTime = RequiredDefuseTime;
 
-            if (isNearby && isPressingE)
+            if (isNearby && isPressingE && hasLOS)
             {
                 if (!IsBeingDefused)
                 {
+                    _nextDefuseClickTime = Time.time + 0.3f;
                     OnAnyDefuseStarted?.Invoke(this);
                 }
                 IsBeingDefused = true;
                 CurrentDefuseProgress += Time.deltaTime;
 
-                if (Time.frameCount % 18 == 0 && _defuseClickClip != null)
+                if (!_defuseLockedWeapon && FPSWeaponManager.Instance != null)
                 {
+                    FPSWeaponManager.Instance.SetWeaponsLocked(true);
+                    _defuseLockedWeapon = true;
+                }
+
+                if (Time.time >= _nextDefuseClickTime && _defuseClickClip != null)
+                {
+                    _nextDefuseClickTime = Time.time + 0.3f;
                     _audioSource.PlayOneShot(_defuseClickClip, 0.5f);
                 }
 
@@ -236,6 +272,7 @@ namespace FPSFramework.Combat
 
                 if (CurrentDefuseProgress >= requiredDefuseTime)
                 {
+                    ReleaseDefuseWeaponLock();
                     CompleteDefusal();
                 }
             }
@@ -245,8 +282,22 @@ namespace FPSFramework.Combat
                 {
                     IsBeingDefused = false;
                     CurrentDefuseProgress = 0f;
+                    ReleaseDefuseWeaponLock();
                     OnAnyDefuseProgress?.Invoke(0f, requiredDefuseTime);
                 }
+            }
+        }
+
+        private void ReleaseDefuseWeaponLock()
+        {
+            if (!_defuseLockedWeapon) return;
+            _defuseLockedWeapon = false;
+            if (FPSWeaponManager.Instance != null)
+            {
+                bool shouldLock = (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) ||
+                                  (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) ||
+                                  (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State != RoundState.RoundActive);
+                FPSWeaponManager.Instance.SetWeaponsLocked(shouldLock);
             }
         }
 
@@ -301,42 +352,70 @@ namespace FPSFramework.Combat
             // 2. Visual Ledakan Raksasa
             SpawnMegaBlastVFX(blastCenter);
 
-            // 3. AoE Damage Mematikan (24 meter)
-            Collider[] colliders = Physics.OverlapSphere(blastCenter, explosionRadius);
-            HashSet<GameObject> roots = new HashSet<GameObject>();
+            // 3. AoE Damage Mematikan (24 meter) dengan LOS occlusion & 1 impuls per root unik
+            Collider[] colliders = Physics.OverlapSphere(blastCenter, explosionRadius, ~0, QueryTriggerInteraction.Ignore);
+            HashSet<GameObject> processedRoots = new HashSet<GameObject>();
+            Vector3 losOrigin = blastCenter + Vector3.up * 0.35f;
+            int occluderMask = LayerMask.GetMask("Default");
 
             foreach (var col in colliders)
             {
-                if (col.isTrigger) continue;
-                GameObject rootObj = col.transform.root.gameObject;
-                if (roots.Contains(rootObj)) continue;
+                if (col == null || col.isTrigger) continue;
 
-                IDamageable d = col.GetComponentInParent<IDamageable>();
-                if (d != null)
+                EnemyHumanoidAI bot = col.GetComponentInParent<EnemyHumanoidAI>();
+                PlayerHealth player = col.GetComponentInParent<PlayerHealth>();
+                IDamageable d = bot != null ? (IDamageable)bot : (player != null ? (IDamageable)player : col.GetComponentInParent<IDamageable>());
+                GameObject entityRoot = (d as Component)?.gameObject ?? col.transform.root.gameObject;
+
+                if (processedRoots.Contains(entityRoot)) continue;
+                processedRoots.Add(entityRoot);
+
+                // Cek apakah terhalang dinding solid
+                Vector3 targetCenter = col.bounds.center;
+                Vector3 toTarget = targetCenter - losOrigin;
+                float dist = toTarget.magnitude;
+                bool occluded = false;
+                if (dist > 0.25f && Physics.Raycast(losOrigin, toTarget.normalized, out RaycastHit blockHit, dist, occluderMask, QueryTriggerInteraction.Ignore))
                 {
-                    Vector3 targetCenter = col.bounds.center;
-                    Vector3 dir = (targetCenter - blastCenter).normalized;
-                    float dist = Vector3.Distance(blastCenter, targetCenter);
-                    float ratio = Mathf.Clamp01(dist / explosionRadius);
-                    float dmg = Mathf.Lerp(explosionDamage, 80f, ratio);
-                    d.TakeDamage(dmg, HitboxType.Body, targetCenter, dir);
-                    roots.Add(rootObj);
+                    if (!blockHit.transform.IsChildOf(entityRoot.transform) && !blockHit.transform.IsChildOf(transform))
+                    {
+                        occluded = true;
+                    }
+                }
 
-                    HumanoidRagdollController ragdoll = col.GetComponentInParent<HumanoidRagdollController>();
+                if (d != null && !occluded)
+                {
+                    bool alreadyDead = (bot != null && bot.IsDead) || (player != null && player.IsDead);
+                    if (!alreadyDead)
+                    {
+                        float ratio = Mathf.Clamp01(dist / explosionRadius);
+                        float dmg = Mathf.Lerp(explosionDamage, 80f, ratio);
+                        if (bot != null) bot.RegisterDamageCause(KillCause.C4);
+                        d.TakeDamage(dmg, HitboxType.Body, targetCenter, dist > 0.01f ? toTarget / dist : Vector3.up);
+                    }
+                }
+
+                if (!occluded)
+                {
+                    HumanoidRagdollController ragdoll = entityRoot.GetComponentInChildren<HumanoidRagdollController>();
                     if (ragdoll != null)
                     {
                         ragdoll.ApplyExplosion(blastCenter, 2400f, explosionRadius, 1.8f);
                     }
-                }
-
-                Rigidbody rb = col.GetComponentInParent<Rigidbody>();
-                if (rb != null)
-                {
-                    rb.AddExplosionForce(1800f, blastCenter, explosionRadius, 1.5f, ForceMode.Impulse);
+                    else
+                    {
+                        Rigidbody rb = entityRoot.GetComponent<Rigidbody>();
+                        if (rb != null)
+                        {
+                            rb.AddExplosionForce(1800f, blastCenter, explosionRadius, 1.5f, ForceMode.Impulse);
+                        }
+                    }
                 }
             }
 
             Debug.Log("[PlantedC4] Target destroyed! C4 Detonated! T Wins the round.");
+            ReleaseDefuseWeaponLock();
+            if (ActiveC4 == this) ActiveC4 = null;
             OnAnyC4Exploded?.Invoke(this);
 
             // Sembunyikan model dan hancurkan
@@ -361,6 +440,16 @@ namespace FPSFramework.Combat
 
             Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
             Material mat = new Material(s) { color = new Color(1.0f, 0.4f, 0.05f, 1.0f) };
+            if (mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.renderQueue = 3000;
+            }
             fireball.GetComponent<MeshRenderer>().sharedMaterial = mat;
 
             IEnumerator MegaBlastRoutine()
@@ -381,6 +470,7 @@ namespace FPSFramework.Combat
                     }
                     yield return null;
                 }
+                Destroy(mat);
                 Destroy(blastObj);
             }
 
@@ -389,7 +479,10 @@ namespace FPSFramework.Combat
 
         private void OnDestroy()
         {
+            ReleaseDefuseWeaponLock();
             if (ActiveC4 == this) ActiveC4 = null;
+            if (_beepClip != null) Destroy(_beepClip);
+            if (_defuseClickClip != null) Destroy(_defuseClickClip);
         }
 
         private static AudioClip GenerateProceduralBeepClip(float frequency, float duration)

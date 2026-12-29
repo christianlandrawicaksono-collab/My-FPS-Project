@@ -54,14 +54,17 @@ namespace FPSFramework.Combat
         public float BuyTimeRemaining { get; private set; } = 0f;
         public bool IsBuyPeriodActive => BuyTimeRemaining > 0f;
         public int LossStreak { get; private set; } = 0;
+        public static int LastEscConsumedFrame { get; private set; } = -1;
 
         // Static Events
         public static event System.Action<int, string> OnCashChanged; // newCash, reason
         public static event System.Action<bool> OnBuyMenuToggled;      // isOpen
         public static event System.Action<string> OnItemPurchased;     // itemName
 
-        // Audio
+        // Audio & cached references
         private AudioSource _audioSource;
+        private PlayerHealth _cachedPlayerHealth;
+        private FPSCameraController _cachedCameraController;
         private static AudioClip _buySuccessClip;
         private static AudioClip _buyErrorClip;
 
@@ -90,13 +93,13 @@ namespace FPSFramework.Combat
 
         private void OnEnable()
         {
-            EnemyHumanoidAI.OnAnyEnemyDied += HandleBotKilled;
+            EnemyHumanoidAI.OnAnyEnemyEliminated += HandleBotEliminated;
             PlantedC4.OnAnyC4Defused += HandleBombDefused;
         }
 
         private void OnDisable()
         {
-            EnemyHumanoidAI.OnAnyEnemyDied -= HandleBotKilled;
+            EnemyHumanoidAI.OnAnyEnemyEliminated -= HandleBotEliminated;
             PlantedC4.OnAnyC4Defused -= HandleBombDefused;
         }
 
@@ -105,9 +108,10 @@ namespace FPSFramework.Combat
             if (BuyTimeRemaining > 0f)
             {
                 BuyTimeRemaining -= Time.deltaTime;
-                if (BuyTimeRemaining <= 0f && IsBuyMenuOpen)
+                if (BuyTimeRemaining <= 0f)
                 {
-                    CloseBuyMenu();
+                    BuyTimeRemaining = 0f;
+                    if (IsBuyMenuOpen) CloseBuyMenu();
                 }
             }
 
@@ -120,7 +124,7 @@ namespace FPSFramework.Combat
 
             if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed)
             {
-                if (IsBuyMenuOpen) CloseBuyMenu();
+                if (IsBuyMenuOpen) CloseBuyMenu(restoreCursor: false);
                 return;
             }
 
@@ -131,15 +135,18 @@ namespace FPSFramework.Combat
                 {
                     CloseBuyMenu();
                 }
-                else if (IsBuyPeriodActive)
+                else if (IsBuyPeriodActive && (TacticalRoundManager.Instance == null ||
+                         TacticalRoundManager.Instance.State == RoundState.FreezeTime ||
+                         TacticalRoundManager.Instance.State == RoundState.RoundActive))
                 {
                     OpenBuyMenu();
                 }
             }
 
-            // Tombol 'ESC' untuk menutup Buy Menu jika sedang terbuka
+            // Tombol 'ESC' untuk menutup Buy Menu jika sedang terbuka (tandai frame agar Pause tidak ikut terbuka)
             if (Keyboard.current.escapeKey.wasPressedThisFrame && IsBuyMenuOpen)
             {
+                LastEscConsumedFrame = Time.frameCount;
                 CloseBuyMenu();
             }
         }
@@ -147,6 +154,13 @@ namespace FPSFramework.Combat
         public void OpenBuyMenu()
         {
             if (!IsBuyPeriodActive) return;
+            if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed) return;
+            if (TacticalRoundManager.Instance != null &&
+                TacticalRoundManager.Instance.State != RoundState.FreezeTime &&
+                TacticalRoundManager.Instance.State != RoundState.RoundActive)
+            {
+                return;
+            }
 
             IsBuyMenuOpen = true;
             Cursor.lockState = CursorLockMode.None;
@@ -158,36 +172,70 @@ namespace FPSFramework.Combat
                 FPSWeaponManager.Instance.SetWeaponsLocked(true);
             }
 
-            FPSCameraController cam = FindAnyObjectByType<FPSCameraController>();
+            FPSCameraController cam = GetCameraController();
             if (cam != null) cam.CameraLookLocked = true;
 
             OnBuyMenuToggled?.Invoke(true);
         }
 
-        public void CloseBuyMenu()
+        public void CloseBuyMenu(bool restoreCursor = true)
         {
             if (!IsBuyMenuOpen) return;
 
             IsBuyMenuOpen = false;
-            Cursor.lockState = CursorLockMode.Locked;
-            Cursor.visible = false;
 
-            // Buka kembali kunci penembakan HANYA jika bukan dalam fase FreezeTime ronde
-            bool isFreezeTime = (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State == RoundState.FreezeTime);
-            if (FPSWeaponManager.Instance != null)
+            bool combatAllowed = FPSMenuManager.Instance == null || FPSMenuManager.Instance.IsCombatAllowed;
+            if (restoreCursor && combatAllowed)
             {
-                FPSWeaponManager.Instance.SetWeaponsLocked(isFreezeTime);
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
             }
 
-            FPSCameraController cam = FindAnyObjectByType<FPSCameraController>();
-            if (cam != null) cam.CameraLookLocked = false;
+            // Buka kembali kunci penembakan HANYA jika game benar-benar aktif dalam RoundActive
+            bool shouldLockWeapons = !combatAllowed ||
+                                     (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State != RoundState.RoundActive);
+            if (FPSWeaponManager.Instance != null)
+            {
+                FPSWeaponManager.Instance.SetWeaponsLocked(shouldLockWeapons);
+            }
+
+            FPSCameraController cam = GetCameraController();
+            if (cam != null) cam.CameraLookLocked = !combatAllowed;
 
             OnBuyMenuToggled?.Invoke(false);
+        }
+
+        public void EndBuyPeriod()
+        {
+            BuyTimeRemaining = 0f;
+            if (IsBuyMenuOpen) CloseBuyMenu();
+        }
+
+        public void ResetForNewMatch()
+        {
+            BuyTimeRemaining = 0f;
+            if (IsBuyMenuOpen) CloseBuyMenu(restoreCursor: false);
+            CurrentCash = startingCash;
+            LossStreak = 0;
+            HasDefuseKit = false;
+            OnCashChanged?.Invoke(CurrentCash, "");
         }
 
         public void StartNewRoundBuyPeriod()
         {
             BuyTimeRemaining = buyPeriodDuration;
+        }
+
+        private PlayerHealth GetPlayerHealth()
+        {
+            if (_cachedPlayerHealth == null) _cachedPlayerHealth = FindAnyObjectByType<PlayerHealth>();
+            return _cachedPlayerHealth;
+        }
+
+        private FPSCameraController GetCameraController()
+        {
+            if (_cachedCameraController == null) _cachedCameraController = FindAnyObjectByType<FPSCameraController>();
+            return _cachedCameraController;
         }
 
         public void AddCash(int amount, string reason = "")
@@ -210,8 +258,10 @@ namespace FPSFramework.Combat
             return false;
         }
 
-        private void HandleBotKilled(EnemyHumanoidAI bot)
+        private void HandleBotEliminated(EnemyHumanoidAI bot, KillCause cause, bool isHeadshot)
         {
+            // Tidak memberi hadiah kill jika bot tewas oleh ledakan C4
+            if (cause == KillCause.C4) return;
             AddCash(300, "+$300 KILL REWARD");
         }
 
@@ -242,7 +292,7 @@ namespace FPSFramework.Combat
 
         public bool TryBuyKevlarVest()
         {
-            PlayerHealth health = FindAnyObjectByType<PlayerHealth>();
+            PlayerHealth health = GetPlayerHealth();
             if (health == null) return false;
 
             if (health.CurrentArmor >= 100f && !health.HasHelmet)
@@ -267,7 +317,7 @@ namespace FPSFramework.Combat
 
         public bool TryBuyHelmetOnly()
         {
-            PlayerHealth health = FindAnyObjectByType<PlayerHealth>();
+            PlayerHealth health = GetPlayerHealth();
             if (health == null || health.HasHelmet) return false;
 
             if (DeductCash(CostHelmet))
@@ -281,7 +331,7 @@ namespace FPSFramework.Combat
 
         public bool TryBuyFullKevlarAndHelmet()
         {
-            PlayerHealth health = FindAnyObjectByType<PlayerHealth>();
+            PlayerHealth health = GetPlayerHealth();
             if (health == null) return false;
 
             if (health.CurrentArmor >= 100f && health.HasHelmet) return false;
@@ -329,9 +379,9 @@ namespace FPSFramework.Combat
             if (DeductCash(CostSMGK))
             {
                 wm.EquipRiflePrimary();
-                if (wm.ActiveGun != null)
+                if (wm.RifleGun != null)
                 {
-                    wm.ActiveGun.ResetAmmoAndRecoil();
+                    wm.RifleGun.RefillAmmoOnly();
                 }
                 OnItemPurchased?.Invoke("SMG-K TACTICAL");
                 return true;
@@ -353,9 +403,9 @@ namespace FPSFramework.Combat
             if (DeductCash(CostAWP))
             {
                 wm.EquipSniperPrimary();
-                if (wm.ActiveGun != null)
+                if (wm.SniperGun != null)
                 {
-                    wm.ActiveGun.ResetAmmoAndRecoil();
+                    wm.SniperGun.RefillAmmoOnly();
                 }
                 OnItemPurchased?.Invoke("AWP MAGNUM SNIPER");
                 return true;
@@ -366,14 +416,11 @@ namespace FPSFramework.Combat
         public bool TryBuyAWPAmmo()
         {
             FPSWeaponManager wm = FPSWeaponManager.Instance;
-            if (wm == null) return false;
+            if (wm == null || wm.SniperGun == null || wm.SniperGun.IsAmmoFull()) return false;
 
             if (DeductCash(CostAWPAmmo))
             {
-                if (wm.SniperGun != null)
-                {
-                    wm.SniperGun.ResetAmmoAndRecoil();
-                }
+                wm.SniperGun.RefillAmmoOnly();
                 OnItemPurchased?.Invoke("AWP AMMO REFILL");
                 return true;
             }
@@ -383,18 +430,11 @@ namespace FPSFramework.Combat
         public bool TryBuySMGAmmo()
         {
             FPSWeaponManager wm = FPSWeaponManager.Instance;
-            if (wm == null) return false;
+            if (wm == null || wm.RifleGun == null || wm.RifleGun.IsAmmoFull()) return false;
 
             if (DeductCash(CostSMGAmmo))
             {
-                if (wm.RifleGun != null)
-                {
-                    wm.RifleGun.ResetAmmoAndRecoil();
-                }
-                else if (wm.ActiveGun != null)
-                {
-                    wm.ActiveGun.ResetAmmoAndRecoil();
-                }
+                wm.RifleGun.RefillAmmoOnly();
                 OnItemPurchased?.Invoke("SMG AMMO REFILL");
                 return true;
             }
@@ -404,11 +444,11 @@ namespace FPSFramework.Combat
         public bool TryBuyPistolAmmo()
         {
             FPSWeaponManager wm = FPSWeaponManager.Instance;
-            if (wm == null) return false;
+            if (wm == null || wm.SecondaryGun == null || wm.SecondaryGun.IsAmmoFull()) return false;
 
             if (DeductCash(CostPistolAmmo))
             {
-                // Isi ulang amunisi secondary
+                wm.SecondaryGun.RefillAmmoOnly();
                 OnItemPurchased?.Invoke("PISTOL AMMO");
                 return true;
             }

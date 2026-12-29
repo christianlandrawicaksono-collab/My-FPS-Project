@@ -64,13 +64,14 @@ namespace FPSFramework.Player
 
         public void RepairArmor(float amount)
         {
+            if (IsDead || amount <= 0f) return;
             CurrentArmor = Mathf.Clamp(CurrentArmor + amount, 0f, MaxArmor);
             OnArmorChanged?.Invoke(CurrentArmor, MaxArmor);
         }
 
         public void TakeDamage(float damage, HitboxType hitbox, Vector3 hitPoint, Vector3 hitDirection)
         {
-            if (IsDead) return;
+            if (IsDead || damage <= 0f) return;
 
             float damageToHealth = damage;
             bool armorHit = false;
@@ -83,6 +84,11 @@ namespace FPSFramework.Player
                     float armorAbsorb = damage * helmetAbsorptionRatio;
                     float absorbed = Mathf.Min(CurrentArmor, armorAbsorb);
                     CurrentArmor -= absorbed;
+                    if (CurrentArmor <= 0f)
+                    {
+                        CurrentArmor = 0f;
+                        HasHelmet = false;
+                    }
                     damageToHealth = (damage - absorbed);
                     armorHit = true;
                 }
@@ -100,6 +106,11 @@ namespace FPSFramework.Player
                     float armorAbsorb = damage * bodyArmorAbsorptionRatio;
                     float absorbed = Mathf.Min(CurrentArmor, armorAbsorb);
                     CurrentArmor -= absorbed;
+                    if (CurrentArmor <= 0f)
+                    {
+                        CurrentArmor = 0f;
+                        HasHelmet = false;
+                    }
                     damageToHealth = (damage - absorbed);
                     armorHit = true;
                 }
@@ -131,8 +142,14 @@ namespace FPSFramework.Player
             }
         }
 
+        private void OnDisable()
+        {
+            CancelInvoke(nameof(Respawn));
+        }
+
         public void Respawn()
         {
+            CancelInvoke(nameof(Respawn));
             CurrentHealth = maxHealth;
             IsDead = false;
 

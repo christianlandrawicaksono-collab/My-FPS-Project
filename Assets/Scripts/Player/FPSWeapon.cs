@@ -570,7 +570,22 @@ namespace FPSFramework.Player
             Vector3 startPos = muzzleTransform != null ? muzzleTransform.position : transform.position + transform.forward * 0.3f;
             Vector3 targetPoint = centerRay.origin + (shootDirection * range);
 
-            if (Physics.Raycast(centerRay.origin, shootDirection, out RaycastHit hit, range, _hitLayers, QueryTriggerInteraction.Ignore))
+            Transform playerRoot = playerCamera.transform.root;
+            RaycastHit[] hits = Physics.RaycastAll(centerRay.origin, shootDirection, range, _hitLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+            RaycastHit hit = default;
+            bool hasHit = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider == null) continue;
+                if (playerRoot != null && hits[i].transform.IsChildOf(playerRoot)) continue;
+                hit = hits[i];
+                hasHit = true;
+                break;
+            }
+
+            if (hasHit)
             {
                 targetPoint = hit.point;
 
@@ -585,10 +600,9 @@ namespace FPSFramework.Player
                 if (hitbox == null) hitbox = hit.collider.GetComponentInParent<FPSHitbox>();
 
                 IDamageable damageable = hitbox != null ? null : hit.collider.GetComponentInParent<IDamageable>();
-                if (hitbox == null && damageable == null && hit.collider.transform.root != null)
-                {
-                    damageable = hit.collider.transform.root.GetComponentInChildren<IDamageable>();
-                }
+
+                EnemyHumanoidAI hitBot = hit.collider.GetComponentInParent<EnemyHumanoidAI>();
+                if (hitBot != null) hitBot.RegisterDamageCause(KillCause.Weapon);
 
                 if (hitbox != null)
                 {
@@ -969,6 +983,17 @@ namespace FPSFramework.Player
             // Kembalikan sentakan recoil kembali ke posisi default (0, 0, 0)
             _kickbackOffset = Vector3.Lerp(_kickbackOffset, Vector3.zero, Time.deltaTime * kickbackReturnSpeed);
             transform.localPosition = _originalLocalPos + _kickbackOffset;
+        }
+
+        public bool IsAmmoFull() => CurrentAmmo >= magazineSize && ReserveAmmo >= maxReserveAmmo;
+
+        /// <summary>
+        /// Mengisi ulang amunisi magazin dan cadangan tanpa memutus coroutine VFX yang sedang berjalan.
+        /// </summary>
+        public void RefillAmmoOnly()
+        {
+            CurrentAmmo = magazineSize;
+            ReserveAmmo = maxReserveAmmo;
         }
 
         /// <summary>

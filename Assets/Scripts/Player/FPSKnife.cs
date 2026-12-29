@@ -155,6 +155,7 @@ namespace FPSFramework.Player
         private void Update()
         {
             if (AttackLocked) return;
+            if (FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.IsCombatActionBlocked()) return;
 
             if (Mouse.current == null) return;
 
@@ -219,31 +220,50 @@ namespace FPSFramework.Player
             Ray ray = cam.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
             Vector3 attackDir = ray.direction;
 
-            // Gunakan SphereCast tipis (radius 0.18m) agar serangan pisau terasa responsif dan mudah mengenai musuh
-            RaycastHit hit;
-            bool didHit = Physics.SphereCast(ray.origin, 0.18f, attackDir, out hit, range, _hitLayers, QueryTriggerInteraction.Ignore);
+            // Gunakan SphereCastAll agar self-collider pemain (walau di layer Default) tidak menghalangi serangan
+            Transform playerRoot = cam.transform.root;
+            RaycastHit[] sphereHits = Physics.SphereCastAll(ray.origin, 0.18f, attackDir, range, _hitLayers, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
+
+            RaycastHit hit = default;
+            bool didHit = false;
+            for (int i = 0; i < sphereHits.Length; i++)
+            {
+                if (sphereHits[i].collider == null) continue;
+                if (playerRoot != null && sphereHits[i].transform.IsChildOf(playerRoot)) continue;
+                hit = sphereHits[i];
+                didHit = true;
+                break;
+            }
 
             if (!didHit)
             {
-                // Fallback ke Raycast tajam jika spherecast tidak membentur
-                didHit = Physics.Raycast(ray.origin, attackDir, out hit, range, _hitLayers, QueryTriggerInteraction.Ignore);
+                // Fallback ke RaycastAll tajam jika spherecast tidak membentur
+                RaycastHit[] rayHits = Physics.RaycastAll(ray.origin, attackDir, range, _hitLayers, QueryTriggerInteraction.Ignore);
+                System.Array.Sort(rayHits, (a, b) => a.distance.CompareTo(b.distance));
+                for (int i = 0; i < rayHits.Length; i++)
+                {
+                    if (rayHits[i].collider == null) continue;
+                    if (playerRoot != null && rayHits[i].transform.IsChildOf(playerRoot)) continue;
+                    hit = rayHits[i];
+                    didHit = true;
+                    break;
+                }
             }
 
             if (didHit)
             {
                 // Cek Hitbox musuh
                 FPSHitbox hitbox = hit.collider.GetComponent<FPSHitbox>() ?? hit.collider.GetComponentInParent<FPSHitbox>();
-                IDamageable damageable = hitbox != null ? null : hit.collider.GetComponentInParent<IDamageable>();
-                if (hitbox == null && damageable == null && hit.collider.transform.root != null)
-                {
-                    damageable = hit.collider.transform.root.GetComponentInChildren<IDamageable>();
-                }
+                IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
 
                 if (hitbox != null || damageable != null)
                 {
+                    EnemyHumanoidAI hitBot = hit.collider.GetComponentInParent<EnemyHumanoidAI>();
+                    Transform victimTransform = hitBot != null ? hitBot.transform : (damageable as Component)?.transform ?? hit.collider.transform.root;
+
                     // Deteksi Backstab: Bandingkan arah serangan dengan arah hadap korban
-                    Transform victimRoot = hit.collider.transform.root;
-                    Vector3 victimForward = victimRoot.forward;
+                    Vector3 victimForward = victimTransform.forward;
                     victimForward.y = 0f;
                     victimForward.Normalize();
 
@@ -256,6 +276,7 @@ namespace FPSFramework.Player
 
                     float finalDamage = baseDmg;
                     bool isCrit = false;
+                    HitboxType hitType = hitbox != null ? hitbox.HitboxType : HitboxType.Body;
 
                     if (isHeavyStab)
                     {
@@ -264,18 +285,26 @@ namespace FPSFramework.Player
                     }
                     else
                     {
-                        // Quick slash dari belakang memberikan bonus damage
-                        finalDamage = isBackstab ? (baseDmg * 1.4f) : baseDmg;
-                        isCrit = isBackstab || (hitbox != null && hitbox.HitboxType == HitboxType.Head);
+                        // Quick slash: bonus backstab 1.4x (56 DMG) atau headshot 1.4x (56 DMG) tanpa double-multiplier FPSHitbox
+                        bool isHead = hitType == HitboxType.Head;
+                        finalDamage = (isBackstab || isHead) ? (baseDmg * 1.4f) : baseDmg;
+                        isCrit = isBackstab || isHead;
                     }
 
-                    if (hitbox != null)
+                    if (hitBot != null)
                     {
-                        hitbox.ReceiveHit(finalDamage, hit.point, attackDir);
+                        hitBot.RegisterDamageCause(KillCause.Knife);
                     }
-                    else if (damageable != null)
+
+                    // Kirim langsung ke IDamageable agar damage tidak dikali dua kali oleh FPSHitbox.ReceiveHit
+                    if (damageable != null)
                     {
-                        damageable.TakeDamage(finalDamage, HitboxType.Body, hit.point, attackDir);
+                        damageable.TakeDamage(finalDamage, hitType, hit.point, attackDir);
+                    }
+                    else if (hitbox != null)
+                    {
+                        float unscaledBase = hitbox.DamageMultiplier > 0f ? (finalDamage / hitbox.DamageMultiplier) : finalDamage;
+                        hitbox.ReceiveHit(unscaledBase, hit.point, attackDir);
                     }
 
                     // Audio feedback benturan daging
@@ -285,14 +314,17 @@ namespace FPSFramework.Player
                         _audioSource.PlayOneShot(fleshHitSound, 1.0f);
                     }
 
-                    // Picu event global agar floating damage numbers & hitmarker muncul di HUD
+                    // Picu event global agar floating damage numbers & hitmarker sesuai dengan damage aktual
                     FPSWeapon.TriggerGlobalDamageFeedback(finalDamage, isCrit, hit.point);
 
-                    // Berikan dorongan fisika jika mengenai ragdoll
-                    HumanoidRagdollController ragdoll = hit.collider.GetComponentInParent<HumanoidRagdollController>();
-                    if (ragdoll != null)
+                    // Berikan dorongan fisika hanya jika korban sudah mati / ragdoll aktif
+                    if (hitBot != null && hitBot.IsDead)
                     {
-                        ragdoll.ApplyExplosion(hit.point, 400f, 1.5f, 0.8f);
+                        HumanoidRagdollController ragdoll = hit.collider.GetComponentInParent<HumanoidRagdollController>();
+                        if (ragdoll != null)
+                        {
+                            ragdoll.ApplyExplosion(hit.point, 400f, 1.5f, 0.8f);
+                        }
                     }
                 }
                 else

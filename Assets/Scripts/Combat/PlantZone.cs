@@ -12,6 +12,12 @@ namespace FPSFramework.Combat
     {
         public static readonly List<PlantZone> AllZones = new List<PlantZone>();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ClearStaticRegistry()
+        {
+            AllZones.Clear();
+        }
+
         [Header("Identitas Site")]
         [SerializeField] private string siteName = "Site A";
         [SerializeField] private Vector3 zoneSize = new Vector3(8f, 3f, 8f);
@@ -44,14 +50,11 @@ namespace FPSFramework.Combat
             {
                 if (zone == null) continue;
 
-                Vector3 center = zone.transform.position;
+                Vector3 localPos = zone.transform.InverseTransformPoint(worldPos);
                 Vector3 half = zone.zoneSize * 0.5f;
 
-                float dx = Mathf.Abs(worldPos.x - center.x);
-                float dz = Mathf.Abs(worldPos.z - center.z);
-                float dy = worldPos.y - center.y;
-
-                if (dx <= half.x && dz <= half.z && dy >= -0.5f && dy <= zone.zoneSize.y)
+                if (Mathf.Abs(localPos.x) <= half.x && Mathf.Abs(localPos.z) <= half.z &&
+                    localPos.y >= -0.5f && localPos.y <= zone.zoneSize.y)
                 {
                     site = zone.siteName;
                     return true;
@@ -61,15 +64,15 @@ namespace FPSFramework.Combat
             // Fallback koordinat matematis ketat jika komponen PlantZone belum terdaftar di AllZones
             if (AllZones.Count == 0)
             {
-                // Site A Pelat Kuning: X [16.75, 25.25], Z [54.75, 62.25]
-                if (worldPos.x >= 16.75f && worldPos.x <= 25.25f && worldPos.z >= 54.75f && worldPos.z <= 62.25f && worldPos.y >= -0.5f && worldPos.y <= 3.5f)
+                // Site A Pelat Kuning: X [17.0, 25.0], Z [55.75, 62.25]
+                if (worldPos.x >= 17.0f && worldPos.x <= 25.0f && worldPos.z >= 55.75f && worldPos.z <= 62.25f && worldPos.y >= -0.5f && worldPos.y <= 3.5f)
                 {
                     site = "Site A";
                     return true;
                 }
 
-                // Site B Pelat Kuning: X [-24.0, -15.0], Z [47.5, 56.5]
-                if (worldPos.x >= -24.0f && worldPos.x <= -15.0f && worldPos.z >= 47.5f && worldPos.z <= 56.5f && worldPos.y >= -0.5f && worldPos.y <= 3.5f)
+                // Site B Pelat Kuning: X [-21.5, -15.5], Z [48.0, 54.0]
+                if (worldPos.x >= -21.5f && worldPos.x <= -15.5f && worldPos.z >= 48.0f && worldPos.z <= 54.0f && worldPos.y >= -0.5f && worldPos.y <= 3.5f)
                 {
                     site = "Site B";
                     return true;
@@ -82,7 +85,8 @@ namespace FPSFramework.Combat
 
         private void OnDrawGizmosSelected()
         {
-            Gizmos.color = siteName.Contains("A") ? new Color(1f, 0.4f, 0.1f, 0.35f) : new Color(0.2f, 0.8f, 1f, 0.35f);
+            bool isA = !string.IsNullOrEmpty(siteName) && siteName.Contains("A");
+            Gizmos.color = isA ? new Color(1f, 0.4f, 0.1f, 0.35f) : new Color(0.2f, 0.8f, 1f, 0.35f);
             Vector3 center = transform.position + Vector3.up * (zoneSize.y * 0.5f);
             Gizmos.DrawCube(center, zoneSize);
             Gizmos.color = Color.yellow;

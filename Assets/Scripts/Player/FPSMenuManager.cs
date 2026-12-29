@@ -206,8 +206,9 @@ namespace FPSFramework.UI
             // Tombol ESC
             if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                // Jika Buy Menu sedang terbuka, biarkan Buy Menu yang menangani penutupan
-                if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen)
+                // Jika Buy Menu sedang terbuka atau baru saja ditutup dengan ESC di frame ini, jangan pause
+                if ((FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) ||
+                    FPSEconomyManager.LastEscConsumedFrame == Time.frameCount)
                 {
                     return;
                 }
@@ -247,7 +248,8 @@ namespace FPSFramework.UI
             IsMatchStarted = true;
             Time.timeScale = 1.0f;
             SetCursorMenuMode(false);
-            LockPlayerControls(false);
+            bool roundAllowsControl = TacticalRoundManager.Instance == null || TacticalRoundManager.Instance.State == RoundState.RoundActive;
+            LockPlayerControls(!roundAllowsControl);
 
             var overlay = FindAnyObjectByType<FPSWeaponOverlayCamera>();
             if (overlay != null)

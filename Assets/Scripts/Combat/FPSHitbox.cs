@@ -13,7 +13,7 @@ namespace FPSFramework.Combat
         [Tooltip("Jenis bagian tubuh.")]
         [SerializeField] private HitboxType hitboxType = HitboxType.Body;
 
-        [Tooltip("Pengali damage (Head: 4.0x = Instant kill, Body: 1.0x, Limb: 0.75x).")]
+        [Tooltip("Pengali damage (Head: 4.0x = Instant kill, Body: 1.0x, Limb: 0.85x).")]
         [SerializeField] private float damageMultiplier = 1.0f;
 
         private IDamageable _damageableTarget;
@@ -34,20 +34,16 @@ namespace FPSFramework.Combat
             if (_damageableTarget == null)
             {
                 _damageableTarget = GetComponentInParent<IDamageable>();
-                if (_damageableTarget == null && transform.root != null)
-                {
-                    _damageableTarget = transform.root.GetComponentInChildren<IDamageable>();
-                }
             }
 
-            float finalDamage = baseDamage * damageMultiplier;
+            float finalDamage = baseDamage * Mathf.Max(0f, damageMultiplier);
             _damageableTarget?.TakeDamage(finalDamage, hitboxType, hitPoint, hitDirection);
         }
 
         public void SetHitbox(HitboxType type, float multiplier)
         {
             hitboxType = type;
-            damageMultiplier = multiplier;
+            damageMultiplier = Mathf.Max(0f, multiplier);
         }
     }
 }

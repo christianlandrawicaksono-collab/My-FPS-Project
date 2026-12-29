@@ -105,7 +105,7 @@ namespace FPSFramework.Combat
             PlantedC4.OnAnyC4Defused += HandleC4Defused;
             PlantedC4.OnAnyC4Exploded += HandleC4Exploded;
             PlantedC4.OnAnyDefuseStarted += HandleDefuseStarted;
-            EnemyHumanoidAI.OnAnyEnemyDied += HandleEnemyDied;
+            EnemyHumanoidAI.OnAnyEnemyEliminated += HandleEnemyEliminated;
             FPSWeaponManager.OnAnyGrenadeThrown += HandleGrenadeThrown;
         }
 
@@ -116,12 +116,32 @@ namespace FPSFramework.Combat
             PlantedC4.OnAnyC4Defused -= HandleC4Defused;
             PlantedC4.OnAnyC4Exploded -= HandleC4Exploded;
             PlantedC4.OnAnyDefuseStarted -= HandleDefuseStarted;
-            EnemyHumanoidAI.OnAnyEnemyDied -= HandleEnemyDied;
+            EnemyHumanoidAI.OnAnyEnemyEliminated -= HandleEnemyEliminated;
             FPSWeaponManager.OnAnyGrenadeThrown -= HandleGrenadeThrown;
+            _queueRoutine = null;
+        }
+
+        public void ResetQueueAndState()
+        {
+            StopAllCoroutines();
+            _voiceQueue.Clear();
+            _queueRoutine = null;
+            _tenSecondsTriggered = false;
+            _defuseVoiceTriggeredThisRound = false;
+            _roundKills = 0;
+            _lastKillTime = -99f;
+            if (_audioSource != null) _audioSource.Stop();
         }
 
         private void Update()
         {
+            // Pause/resume audio announcer mengikuti Time.timeScale
+            if (_audioSource != null)
+            {
+                if (Time.timeScale == 0f && _audioSource.isPlaying) _audioSource.Pause();
+                else if (Time.timeScale > 0f) _audioSource.UnPause();
+            }
+
             // Deteksi peringatan darurat: 10 detik tersisa sebelum ledakan C4
             if (PlantedC4.ActiveC4 != null && !_tenSecondsTriggered)
             {
@@ -173,10 +193,7 @@ namespace FPSFramework.Combat
 
             if (newState == RoundState.FreezeTime)
             {
-                _tenSecondsTriggered = false;
-                _defuseVoiceTriggeredThisRound = false;
-                _roundKills = 0;
-                _lastKillTime = -99f;
+                ResetQueueAndState();
             }
             else if (newState == RoundState.RoundActive)
             {
@@ -268,31 +285,33 @@ namespace FPSFramework.Combat
             PlayVoice(targetDestroyedClip, 0.6f);
         }
 
-        private void HandleEnemyDied(EnemyHumanoidAI enemy)
+        private void HandleEnemyEliminated(EnemyHumanoidAI enemy, KillCause cause, bool isHeadshot)
         {
+            // Jangan hitung kematian akibat ledakan C4 sebagai kill/ace pemain
+            if (cause == KillCause.C4) return;
+
             _roundKills++;
 
-            bool isKnifeKill = FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.CurrentSlot == WeaponSlot.Melee;
-
-            if (isKnifeKill)
+            if (cause == KillCause.Knife)
             {
                 PlayVoice(knifeKillClip);
             }
-            else if (enemy != null && enemy.WasHeadshot)
+            else if (isHeadshot)
             {
                 PlayVoice(headshotClip);
             }
 
-            // Multi-Kill Tracking (Double Kill dalam < 4 detik)
+            // Multi-Kill Tracking (Double Kill dalam <= 4 detik)
             float timeSinceLastKill = Time.time - _lastKillTime;
-            if (timeSinceLastKill <= 4.0f && _roundKills == 2)
+            if (timeSinceLastKill <= 4.0f && _roundKills >= 2)
             {
                 PlayVoice(doubleKillClip, 0.45f);
             }
             _lastKillTime = Time.time;
 
-            // Ace Callout (Semua 2 bot mati dibantai oleh pemain)
-            if (_roundKills == 2)
+            // Ace Callout berdasarkan jumlah bot aktual di ronde ini
+            int totalBots = TacticalRoundManager.Instance != null ? TacticalRoundManager.Instance.TotalBotsThisRound : 2;
+            if (totalBots >= 2 && _roundKills == totalBots)
             {
                 PlayVoice(aceClip, 1.0f);
             }
