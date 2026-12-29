@@ -1,0 +1,70 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cf65ffea4a94e6c4ab3086115f244ded, type: 3}
+  m_Name: RuntimeAssetCatalog
+  m_EditorClassIdentifier: Assembly-CSharp::FPSFramework.Combat.RuntimeAssetCatalog
+  sniperPrefab: {fileID: 5691221565810594762, guid: 5b4bf7865302836479cde98d6a24ddcc, type: 3}
+  awpOpticPrefab: {fileID: 7338076092227914347, guid: 7e09f0a460d1cb742a44a649b0445d24, type: 3}
+  awpMuzzlePrefab: {fileID: 4111674085935905952, guid: 70ceb7939acd3444aa68f68bcedb9362, type: 3}
+  pistolPrefab: {fileID: 2225440571541060868, guid: 3d475f10d076c444d8584c1be775ba38, type: 3}
+  knifePrefab: {fileID: 2274773703599700533, guid: a12009b09f58a2e4c9f702a0cd31974b, type: 3}
+  grenadePrefab: {fileID: 170235399627381868, guid: e2cdf96b699d513419c48b5c06bdf1d0, type: 3}
+  c4Prefab: {fileID: 3587466775786390268, guid: 121c78ee42262cc4692d483b944cb325, type: 3}
+  c4FallbackFbx: {fileID: 919132149155446097, guid: 19167af14a724ee419dc46fde74afd84, type: 3}
+  mixamoBotPrefab: {fileID: 919132149155446097, guid: 2f4961f899640ff4d80bd2d3ae89459b, type: 3}
+  botAnimatorController: {fileID: 9100000, guid: 8e5f2a1b9c3d4e5f6a7b8c9d0e1f2a3b, type: 2}
+  woodBrightMat: {fileID: 2100000, guid: 4e2f8a2454aca924b9d1a9b1bc34e4c9, type: 2}
+  woodDarkMat: {fileID: 2100000, guid: 9dc3e727d6e4bb24cb8f70536d1f440c, type: 2}
+  rifleShootSound: {fileID: 8300000, guid: a159a5b2cfb6c7d4280fcf0e1645357a, type: 3}
+  rifleReloadSound: {fileID: 8300000, guid: ee2788e0638223948ba2700e569d13d6, type: 3}
+  rifleEquipSound: {fileID: 8300000, guid: 43c1734fa36d1674caeee38cab0f249e, type: 3}
+  bulletImpactSound: {fileID: 8300000, guid: 7e30a1907141a574fa10856393efb1db, type: 3}
+  headshotSound: {fileID: 8300000, guid: 95ed292ca334f9042b504d13d62460b9, type: 3}
+  fleshHitSound: {fileID: 8300000, guid: b723b38296f40d549b1d16ae173189d8, type: 3}
+  awpShootSound: {fileID: 8300000, guid: 9faf39aeb87cf364b8a2be339f2f1085, type: 3}
+  awpReloadSound: {fileID: 8300000, guid: dd62b45cb7a1dcf4798e138169c738dc, type: 3}
+  awpScopeSound: {fileID: 8300000, guid: bb089a72acc635a468234120dc948509, type: 3}
+  pistolShootSound: {fileID: 8300000, guid: 99348524f0ef5b3469b6d1976f17370c, type: 3}
+  pistolShootVariations:
+  - {fileID: 8300000, guid: 99348524f0ef5b3469b6d1976f17370c, type: 3}
+  - {fileID: 8300000, guid: 0910b552636052c42a5d5fb6d168dc27, type: 3}
+  - {fileID: 8300000, guid: 8115c336b0fa59f41b1cb0af599a2271, type: 3}
+  pistolReloadSound: {fileID: 8300000, guid: 8a6916b0948e95a458df68134a4ec9ae, type: 3}
+  pistolEquipSound: {fileID: 8300000, guid: 2b0c5653779f53f47bdfef4344b73cd6, type: 3}
+  knifeEquipSound: {fileID: 8300000, guid: 1adebd98321258449a4307c51780352e, type: 3}
+  knifeFleshHitSound: {fileID: 8300000, guid: b723b38296f40d549b1d16ae173189d8, type: 3}
+  knifeWorldHitSound: {fileID: 8300000, guid: 7e30a1907141a574fa10856393efb1db, type: 3}
+  grenadeThrowSound: {fileID: 8300000, guid: a98537918d51770428f1314034a17112, type: 3}
+  grenadeExplosionSound: {fileID: 8300000, guid: c9330f7fdb6947b408350d570dc862ea, type: 3}
+  grenadeEquipSound: {fileID: 8300000, guid: 1adebd98321258449a4307c51780352e, type: 3}
+  roundOneClip: {fileID: 8300000, guid: 4e113565d3073ee4dbc3138c6947f5f8, type: 3}
+  roundTwoClip: {fileID: 8300000, guid: eedb05b85de045d42a1ade69a9ce9e64, type: 3}
+  roundThreeClip: {fileID: 8300000, guid: 551817d6a66365d48859eac19abcb3e8, type: 3}
+  roundFourClip: {fileID: 8300000, guid: e76c29f29189ac5459b53101853a8c27, type: 3}
+  roundFiveClip: {fileID: 8300000, guid: 1eb31842205cbe24eb99a445b499fd43, type: 3}
+  roundGenericClip: {fileID: 8300000, guid: 5834a78fb1976de49bcc9283e18896f0, type: 3}
+  matchPointClip: {fileID: 8300000, guid: 4c06777fc2da3df428f1717325d2993c, type: 3}
+  finalRoundClip: {fileID: 8300000, guid: b87131a3da1254a488802467d17609b8, type: 3}
+  ctWinClip: {fileID: 8300000, guid: 768c9334b9633a646b8205df8d998fce, type: 3}
+  tWinClip: {fileID: 8300000, guid: 51ad72c03430e004a83f4ca99bcc8450, type: 3}
+  matchVictoryClip: {fileID: 8300000, guid: b2da837f55758c1498230ece1f6ffe08, type: 3}
+  matchDefeatClip: {fileID: 8300000, guid: 307bad976a0613a4a93bda2f66779c97, type: 3}
+  bombPlantedClip: {fileID: 8300000, guid: a1479ad708fa61d46bba4c600a64fb5a, type: 3}
+  bombDefusedClip: {fileID: 8300000, guid: b1c0feffc72537e47a253e38ad79f610, type: 3}
+  tenSecondsClip: {fileID: 8300000, guid: 2d07d7be202d33d459a910310aafe08a, type: 3}
+  targetDestroyedClip: {fileID: 8300000, guid: 2507f395a849cfe458de55615c965492, type: 3}
+  announcerHeadshotClip: {fileID: 8300000, guid: daff02f04fd4c404f9d6a2c8909adc8c, type: 3}
+  doubleKillClip: {fileID: 8300000, guid: f8c7614f05d0654479be81868148138f, type: 3}
+  aceClip: {fileID: 8300000, guid: 21c14822cf9eebc49a1dec3fc076b714, type: 3}
+  knifeKillClip: {fileID: 8300000, guid: 30c6516c08a70834c9df503ef03d1f81, type: 3}
+  fragOutClip: {fileID: 8300000, guid: c1c5af135daa49748bb27d742a28c65b, type: 3}
+  defusingBombClip: {fileID: 8300000, guid: b0108a48020a0ac4c9ddf1999ea264d5, type: 3}

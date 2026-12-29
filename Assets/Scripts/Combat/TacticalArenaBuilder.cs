@@ -111,7 +111,11 @@ namespace FPSFramework.Combat
             GameObject existingMap = GameObject.Find(ArenaRootName);
             if (existingMap == null || existingMap.transform.Find("Inferno_Fountain_SiteB") == null || existingMap.transform.Find("PlantZone_A_FloorPlate") == null)
             {
+#if UNITY_EDITOR
                 ForceRebuildArena();
+#else
+                Debug.LogWarning("[TacticalArenaBuilder] Inferno_Stylized_Arena tidak lengkap atau tidak ditemukan di scene standalone.");
+#endif
                 return;
             }
 
@@ -191,11 +195,13 @@ namespace FPSFramework.Combat
             if (urpShader == null) urpShader = Shader.Find("Standard");
             _cachedUrpShader = urpShader;
 
-            // Load Materials
-#if UNITY_EDITOR
-            _woodBrightMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_bright.mat");
-            _woodDarkMat = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_dark.mat");
-#endif
+            // Load Materials dari RuntimeAssetCatalog (bebas AssetDatabase di runtime)
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            if (cat != null)
+            {
+                _woodBrightMat = cat.woodBrightMat;
+                _woodDarkMat = cat.woodDarkMat;
+            }
             if (_woodBrightMat == null) _woodBrightMat = new Material(urpShader) { color = woodCrateColor, name = "Mat_WoodBrightFallback" };
             if (_woodDarkMat == null) _woodDarkMat = new Material(urpShader) { color = woodCrateColor * 0.7f, name = "Mat_WoodDarkFallback" };
 
@@ -883,18 +889,23 @@ namespace FPSFramework.Combat
             Shader urpShader = _cachedUrpShader != null ? _cachedUrpShader : (Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
             bool meshSpawned = false;
 
-#if UNITY_EDITOR
-            GameObject mixamoFbx = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Characters/Mixamo/Idle.fbx");
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            GameObject mixamoFbx = cat != null ? cat.mixamoBotPrefab : null;
             if (mixamoFbx != null)
             {
-                GameObject mixamoMesh = Application.isPlaying
+                GameObject mixamoMesh;
+#if UNITY_EDITOR
+                mixamoMesh = Application.isPlaying
                     ? Instantiate(mixamoFbx, botObj.transform)
                     : (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(mixamoFbx, botObj.transform);
+#else
+                mixamoMesh = Instantiate(mixamoFbx, botObj.transform);
+#endif
                 mixamoMesh.name = "Bot_MixamoMesh";
                 mixamoMesh.transform.localPosition = Vector3.zero;
                 mixamoMesh.transform.localRotation = Quaternion.identity;
 
-                RuntimeAnimatorController animCtrl = UnityEditor.AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>("Assets/Models/Characters/Mixamo/Player_AnimatorController.controller");
+                RuntimeAnimatorController animCtrl = cat != null ? cat.botAnimatorController : null;
                 Animator anim = mixamoMesh.GetComponent<Animator>();
                 if (anim != null && animCtrl != null)
                 {
@@ -918,7 +929,6 @@ namespace FPSFramework.Combat
                 FixRenderers(mixamoMesh);
                 meshSpawned = true;
             }
-#endif
 
             if (!meshSpawned)
             {

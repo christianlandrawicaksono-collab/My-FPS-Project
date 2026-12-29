@@ -105,20 +105,13 @@ namespace FPSFramework.Player
 
         private void Start()
         {
-#if UNITY_EDITOR
-            if (equipSound == null)
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            if (cat != null)
             {
-                equipSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Foley/sfx_wpn_hgn_foley_equip_02.wav");
+                if (equipSound == null) equipSound = cat.knifeEquipSound;
+                if (fleshHitSound == null) fleshHitSound = cat.knifeFleshHitSound;
+                if (worldHitSound == null) worldHitSound = cat.knifeWorldHitSound;
             }
-            if (fleshHitSound == null)
-            {
-                fleshHitSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/hit-flesh.wav");
-            }
-            if (worldHitSound == null)
-            {
-                worldHitSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/Bullet_impact_2.wav");
-            }
-#endif
         }
 
         private void OnEnable()

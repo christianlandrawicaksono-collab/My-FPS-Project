@@ -795,14 +795,7 @@ namespace FPSFramework.Combat
 
             if (hasC4)
             {
-                GameObject c4Prefab = null;
-#if UNITY_EDITOR
-                c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Prefabs/Dynamite_Multi.prefab");
-                if (c4Prefab == null)
-                {
-                    c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Models/Dynamite_Multi.fbx");
-                }
-#endif
+                GameObject c4Prefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.GetC4Model() : null;
                 if (c4Prefab != null)
                 {
                     _c4BackpackObj = Instantiate(c4Prefab, transform);
@@ -827,14 +820,7 @@ namespace FPSFramework.Combat
 
         public static GameObject SpawnDroppedC4(Vector3 position)
         {
-            GameObject c4Prefab = null;
-#if UNITY_EDITOR
-            c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Prefabs/Dynamite_Multi.prefab");
-            if (c4Prefab == null)
-            {
-                c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Models/Dynamite_Multi.fbx");
-            }
-#endif
+            GameObject c4Prefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.GetC4Model() : null;
             GameObject dropped = null;
             if (c4Prefab != null)
             {

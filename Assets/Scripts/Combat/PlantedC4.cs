@@ -57,15 +57,8 @@ namespace FPSFramework.Combat
             c4Root.transform.position = position;
             c4Root.transform.rotation = rotation;
 
-            // Instansiasi model 3D Dynamite_Multi jika tersedia
-            GameObject fbxModel = null;
-#if UNITY_EDITOR
-            fbxModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Prefabs/Dynamite_Multi.prefab");
-            if (fbxModel == null)
-            {
-                fbxModel = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Models/Dynamite_Multi.fbx");
-            }
-#endif
+            // Instansiasi model 3D Dynamite_Multi dari RuntimeAssetCatalog jika tersedia
+            GameObject fbxModel = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.GetC4Model() : null;
             if (fbxModel != null)
             {
                 GameObject meshObj = Instantiate(fbxModel, c4Root.transform);

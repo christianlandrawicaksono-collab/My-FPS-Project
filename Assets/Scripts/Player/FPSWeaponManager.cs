@@ -175,9 +175,7 @@ namespace FPSFramework.Player
 
         private void SetupWeaponSlots()
         {
-#if UNITY_EDITOR
             LoadDefaultAudioAssets();
-#endif
             // Temukan Weapon_Sway Transform
             FPSWeaponSway swayComp = GetComponentInChildren<FPSWeaponSway>();
             if (swayComp != null) _weaponSwayTransform = swayComp.transform;
@@ -315,63 +313,30 @@ namespace FPSFramework.Player
             FixRenderersMaterials(c4ViewmodelObj);
         }
 
-#if UNITY_EDITOR
         private void LoadDefaultAudioAssets()
         {
-            if (awpShootSound == null)
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            if (cat == null) return;
+
+            if (awpShootSound == null) awpShootSound = cat.awpShootSound;
+            if (awpReloadSound == null) awpReloadSound = cat.awpReloadSound;
+            if (awpScopeSound == null) awpScopeSound = cat.awpScopeSound;
+            if (pistolShootSound == null) pistolShootSound = cat.pistolShootSound;
+            if ((pistolShootVariations == null || pistolShootVariations.Length == 0) && cat.pistolShootVariations != null && cat.pistolShootVariations.Length > 0)
             {
-                awpShootSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/AWP Sound Effect.wav");
+                pistolShootVariations = cat.pistolShootVariations;
             }
-            if (awpReloadSound == null)
-            {
-                awpReloadSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/Csgo AWP Reload Sound effect.wav");
-            }
-            if (awpScopeSound == null)
-            {
-                awpScopeSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/Csgo AWP Scope in Sound effect.wav");
-            }
-            if (pistolShootSound == null)
-            {
-                pistolShootSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Gunshots/sfx_wpn_hgn_gunshot_01.wav");
-            }
-            if (pistolShootVariations == null || pistolShootVariations.Length == 0)
-            {
-                pistolShootVariations = new AudioClip[]
-                {
-                    UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Gunshots/sfx_wpn_hgn_gunshot_01.wav"),
-                    UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Gunshots/sfx_wpn_hgn_gunshot_02.wav"),
-                    UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Gunshots/sfx_wpn_hgn_gunshot_03.wav")
-                };
-            }
-            if (pistolReloadSound == null)
-            {
-                pistolReloadSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Reload/sfx_wpn_hgn_reload_04_magIn.wav");
-            }
-            if (pistolEquipSound == null)
-            {
-                pistolEquipSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Foley/sfx_wpn_hgn_foley_equip_01.wav");
-            }
-            if (grenadeThrowSound == null)
-            {
-                grenadeThrowSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/GrenadeLauncher/sfx_wpn_gl_fire.wav");
-            }
-            if (grenadeExplosionSound == null)
-            {
-                grenadeExplosionSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/GrenadeLauncher/sfx_wpn_gl_explosion.wav");
-            }
-            if (grenadeEquipSound == null)
-            {
-                grenadeEquipSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/Handgun/Foley/sfx_wpn_hgn_foley_equip_02.wav");
-            }
+            if (pistolReloadSound == null) pistolReloadSound = cat.pistolReloadSound;
+            if (pistolEquipSound == null) pistolEquipSound = cat.pistolEquipSound;
+            if (grenadeThrowSound == null) grenadeThrowSound = cat.grenadeThrowSound;
+            if (grenadeExplosionSound == null) grenadeExplosionSound = cat.grenadeExplosionSound;
+            if (grenadeEquipSound == null) grenadeEquipSound = cat.grenadeEquipSound;
         }
-#endif
 
         private GameObject SpawnSniperPrimary()
         {
-            GameObject sniperPrefab = null;
-#if UNITY_EDITOR
-            sniperPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapons/Sniper_AWP/Prefabs/Weapons/Weapons_PreSet/Recon_P_PreSet.prefab");
-#endif
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            GameObject sniperPrefab = cat != null ? cat.sniperPrefab : null;
             if (sniperPrefab == null && _weaponSwayTransform != null)
             {
                 Transform found = _weaponSwayTransform.Find("AWP_Magnum_Sniper");
@@ -398,9 +363,8 @@ namespace FPSFramework.Player
             sniperObj.transform.localRotation = Quaternion.identity;
             sniperObj.transform.localScale = Vector3.one * 0.92f;
 
-            // Pasang Optic_Recon_T sebagai teleskop sniper
-#if UNITY_EDITOR
-            GameObject opticPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapons/Sniper_AWP/Prefabs/Attachments/Optics/Optics_Recon/Optic_Recon_T.prefab");
+            // Pasang Optic_Recon_T & Muzzle_Recon_Brake dari RuntimeAssetCatalog
+            GameObject opticPrefab = cat != null ? cat.awpOpticPrefab : null;
             if (opticPrefab != null)
             {
                 Transform ironSight = sniperObj.transform.Find("Recon_P_Sight");
@@ -413,7 +377,7 @@ namespace FPSFramework.Player
                 opticObj.transform.localScale = Vector3.one;
             }
 
-            GameObject muzzlePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapons/Sniper_AWP/Prefabs/Attachments/Barrels/Muzzles_Recon/Muzzle_Recon_Brake_D.prefab");
+            GameObject muzzlePrefab = cat != null ? cat.awpMuzzlePrefab : null;
             if (muzzlePrefab != null)
             {
                 GameObject muzzleObj = Instantiate(muzzlePrefab, sniperObj.transform);
@@ -422,7 +386,6 @@ namespace FPSFramework.Player
                 muzzleObj.transform.localRotation = Quaternion.identity;
                 muzzleObj.transform.localScale = Vector3.one;
             }
-#endif
 
             // Pasang atau ambil komponen FPSWeapon
             FPSWeapon sniperWeapon = sniperObj.GetComponent<FPSWeapon>();
@@ -431,21 +394,13 @@ namespace FPSFramework.Player
                 sniperWeapon = sniperObj.AddComponent<FPSWeapon>();
             }
 
-            // Auto-load audio jika belum di-assign
-#if UNITY_EDITOR
-            if (awpShootSound == null)
+            // Auto-load audio dari RuntimeAssetCatalog jika belum di-assign
+            if (cat != null)
             {
-                awpShootSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/AWP Sound Effect.wav");
+                if (awpShootSound == null) awpShootSound = cat.awpShootSound;
+                if (awpReloadSound == null) awpReloadSound = cat.awpReloadSound;
+                if (awpScopeSound == null) awpScopeSound = cat.awpScopeSound;
             }
-            if (awpReloadSound == null)
-            {
-                awpReloadSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/Csgo AWP Reload Sound effect.wav");
-            }
-            if (awpScopeSound == null)
-            {
-                awpScopeSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/SFX/Csgo AWP Scope in Sound effect.wav");
-            }
-#endif
 
             // Konfigurasi AWP: 115 damage, 1.45s cycle, 5 mag, 30 reserve, 3.6s reload
             sniperWeapon.ConfigureAsSniper(
@@ -534,10 +489,7 @@ namespace FPSFramework.Player
 
         private GameObject SpawnPistolSecondary()
         {
-            GameObject pistolPrefab = null;
-#if UNITY_EDITOR
-            pistolPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapons/Pistol/Prefabs/Weapons/Pistol_A.prefab");
-#endif
+            GameObject pistolPrefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.pistolPrefab : null;
             if (pistolPrefab == null && _weaponSwayTransform != null)
             {
                 Transform foundPistol = _weaponSwayTransform.Find("Pistol_A");
@@ -601,10 +553,7 @@ namespace FPSFramework.Player
 
         private GameObject SpawnKnifeViewmodel()
         {
-            GameObject knifePrefab = null;
-#if UNITY_EDITOR
-            knifePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Weapons/Knife/Prefabs/Knife_Blue/Knife_SciFi_Pack1_03_FREE.prefab");
-#endif
+            GameObject knifePrefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.knifePrefab : null;
             if (knifePrefab == null && _weaponSwayTransform != null)
             {
                 Transform found = _weaponSwayTransform.Find("Combat_Knife_Viewmodel");
@@ -647,10 +596,7 @@ namespace FPSFramework.Player
 
         private GameObject SpawnGrenadeViewmodel()
         {
-            GameObject nadePrefab = null;
-#if UNITY_EDITOR
-            nadePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Grenades/Prefabs/Cosmic_Retro_Grenades_Pack_2.prefab");
-#endif
+            GameObject nadePrefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.grenadePrefab : null;
             GameObject nadeObj;
             if (nadePrefab != null)
             {
@@ -679,14 +625,7 @@ namespace FPSFramework.Player
 
         private GameObject SpawnC4Viewmodel()
         {
-            GameObject c4Prefab = null;
-#if UNITY_EDITOR
-            c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Prefabs/Dynamite_Multi.prefab");
-            if (c4Prefab == null)
-            {
-                c4Prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Explosives/Models/Dynamite_Multi.fbx");
-            }
-#endif
+            GameObject c4Prefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.GetC4Model() : null;
             GameObject c4Obj;
             if (c4Prefab != null)
             {
@@ -951,10 +890,7 @@ namespace FPSFramework.Player
 
             // Spawn proyektil granat di dunia
             GameObject projectileObj;
-            GameObject nadePrefab = null;
-#if UNITY_EDITOR
-            nadePrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/Props/Grenades/Prefabs/Cosmic_Retro_Grenades_Pack_2.prefab");
-#endif
+            GameObject nadePrefab = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.grenadePrefab : null;
             if (nadePrefab != null)
             {
                 projectileObj = Instantiate(nadePrefab, spawnPos, cam.transform.rotation);

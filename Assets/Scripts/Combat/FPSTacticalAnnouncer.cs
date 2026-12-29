@@ -155,33 +155,33 @@ namespace FPSFramework.Combat
 
         private void LoadAudioClips()
         {
-#if UNITY_EDITOR
-            string basePath = "Assets/Audio/Announcer/";
-            if (roundOneClip == null) roundOneClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_one.mp3");
-            if (roundTwoClip == null) roundTwoClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_two.mp3");
-            if (roundThreeClip == null) roundThreeClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_three.mp3");
-            if (roundFourClip == null) roundFourClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_four.mp3");
-            if (roundFiveClip == null) roundFiveClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_five.mp3");
-            if (roundGenericClip == null) roundGenericClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "round_generic.mp3");
-            if (matchPointClip == null) matchPointClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "match_point.mp3");
-            if (finalRoundClip == null) finalRoundClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "final_round.mp3");
-            if (ctWinClip == null) ctWinClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "ct_win.mp3");
-            if (tWinClip == null) tWinClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "t_win.mp3");
-            if (matchVictoryClip == null) matchVictoryClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "match_victory.mp3");
-            if (matchDefeatClip == null) matchDefeatClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "match_defeat.mp3");
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            if (cat == null) return;
 
-            if (bombPlantedClip == null) bombPlantedClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "bomb_planted.mp3");
-            if (bombDefusedClip == null) bombDefusedClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "bomb_defused.mp3");
-            if (tenSecondsClip == null) tenSecondsClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "ten_seconds.mp3");
-            if (targetDestroyedClip == null) targetDestroyedClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "target_destroyed.mp3");
+            if (roundOneClip == null) roundOneClip = cat.roundOneClip;
+            if (roundTwoClip == null) roundTwoClip = cat.roundTwoClip;
+            if (roundThreeClip == null) roundThreeClip = cat.roundThreeClip;
+            if (roundFourClip == null) roundFourClip = cat.roundFourClip;
+            if (roundFiveClip == null) roundFiveClip = cat.roundFiveClip;
+            if (roundGenericClip == null) roundGenericClip = cat.roundGenericClip;
+            if (matchPointClip == null) matchPointClip = cat.matchPointClip;
+            if (finalRoundClip == null) finalRoundClip = cat.finalRoundClip;
+            if (ctWinClip == null) ctWinClip = cat.ctWinClip;
+            if (tWinClip == null) tWinClip = cat.tWinClip;
+            if (matchVictoryClip == null) matchVictoryClip = cat.matchVictoryClip;
+            if (matchDefeatClip == null) matchDefeatClip = cat.matchDefeatClip;
 
-            if (headshotClip == null) headshotClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "headshot.mp3");
-            if (doubleKillClip == null) doubleKillClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "double_kill.mp3");
-            if (aceClip == null) aceClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "ace.mp3");
-            if (knifeKillClip == null) knifeKillClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "knife_kill.mp3");
-            if (fragOutClip == null) fragOutClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "frag_out.mp3");
-            if (defusingBombClip == null) defusingBombClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(basePath + "defusing_bomb.mp3");
-#endif
+            if (bombPlantedClip == null) bombPlantedClip = cat.bombPlantedClip;
+            if (bombDefusedClip == null) bombDefusedClip = cat.bombDefusedClip;
+            if (tenSecondsClip == null) tenSecondsClip = cat.tenSecondsClip;
+            if (targetDestroyedClip == null) targetDestroyedClip = cat.targetDestroyedClip;
+
+            if (headshotClip == null) headshotClip = cat.announcerHeadshotClip;
+            if (doubleKillClip == null) doubleKillClip = cat.doubleKillClip;
+            if (aceClip == null) aceClip = cat.aceClip;
+            if (knifeKillClip == null) knifeKillClip = cat.knifeKillClip;
+            if (fragOutClip == null) fragOutClip = cat.fragOutClip;
+            if (defusingBombClip == null) defusingBombClip = cat.defusingBombClip;
         }
 
         #region Event Handlers

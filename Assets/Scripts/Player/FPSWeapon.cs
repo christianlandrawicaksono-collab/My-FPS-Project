@@ -349,18 +349,17 @@ namespace FPSFramework.Player
 
         private void Start()
         {
-            // Auto-load audio jika belum di-assign di Inspector
-            if (shootSound == null) shootSound = Resources.Load<AudioClip>("Sound/AK_Sound");
-            if (reloadSound == null) reloadSound = Resources.Load<AudioClip>("Sound/Reload-sound");
-            if (bulletImpactSound == null) bulletImpactSound = Resources.Load<AudioClip>("Sound/Bullet_impact_2");
-            if (headshotSound == null) headshotSound = Resources.Load<AudioClip>("Sound/headshot");
-            if (fleshHitSound == null) fleshHitSound = Resources.Load<AudioClip>("Sound/hit-flesh");
-#if UNITY_EDITOR
-            if (equipSound == null)
+            // Auto-load audio dari RuntimeAssetCatalog jika belum di-assign di Inspector
+            RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
+            if (cat != null)
             {
-                equipSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/AssaultRifle/Foley/sfx_wpn_ar_foley_equip_01.wav");
+                if (shootSound == null) shootSound = cat.rifleShootSound;
+                if (reloadSound == null) reloadSound = cat.rifleReloadSound;
+                if (bulletImpactSound == null) bulletImpactSound = cat.bulletImpactSound;
+                if (headshotSound == null) headshotSound = cat.headshotSound;
+                if (fleshHitSound == null) fleshHitSound = cat.fleshHitSound;
+                if (equipSound == null) equipSound = cat.rifleEquipSound;
             }
-#endif
         }
 
         private void OnEnable()

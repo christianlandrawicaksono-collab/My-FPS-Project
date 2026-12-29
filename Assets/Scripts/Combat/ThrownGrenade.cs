@@ -102,12 +102,10 @@ namespace FPSFramework.Combat
                 _procExplosionClip = GenerateProceduralExplosionClip();
             }
 
-#if UNITY_EDITOR
-            if (explosionSound == null)
+            if (explosionSound == null && RuntimeAssetCatalog.Current != null)
             {
-                explosionSound = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/Audio/Packs/FreeWeaponSFX_v1.1/GrenadeLauncher/sfx_wpn_gl_explosion.wav");
+                explosionSound = RuntimeAssetCatalog.Current.grenadeExplosionSound;
             }
-#endif
         }
 
         private void OnDestroy()
