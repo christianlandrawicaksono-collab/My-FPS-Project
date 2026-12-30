@@ -53,6 +53,8 @@ namespace FPSFramework.Combat
         [SerializeField] private float timeBetweenBurstShots = 0.12f;
         [SerializeField] private float burstCooldown = 1.4f;
         [SerializeField] private float baseInaccuracy = 0.045f;
+        [SerializeField] private int magazineSize = 15;
+        [SerializeField] private float reloadDuration = 2.85f;
         [SerializeField] private AudioClip shootSound;
 
         [Header("Pergerakan & Patroli")]
@@ -87,7 +89,20 @@ namespace FPSFramework.Combat
         public bool IsDead => _currentState == EnemyAIState.Dead;
         public EnemyAIState State => _currentState;
         public bool IsFrozen { get; set; } = false;
+        public bool IsReloading { get; private set; } = false;
+        public int CurrentAmmoInMag => _ammoInMag;
         public bool WasHeadshot { get; private set; } = false;
+
+        // Animator Parameter Hashes & Cache
+        private static readonly int MoveXHash = Animator.StringToHash("MoveX");
+        private static readonly int MoveYHash = Animator.StringToHash("MoveY");
+        private static readonly int SpeedHash = Animator.StringToHash("Speed");
+        private static readonly int SpeedMultiplierHash = Animator.StringToHash("SpeedMultiplier");
+        private static readonly int IsCrouchingHash = Animator.StringToHash("IsCrouching");
+        private static readonly int IsGroundedHash = Animator.StringToHash("IsGrounded");
+        private static readonly int IsReloadingHash = Animator.StringToHash("IsReloading");
+
+        private bool _hasMoveX, _hasMoveY, _hasSpeed, _hasSpeedMult, _hasIsCrouching, _hasIsGrounded, _hasIsReloading;
 
         // Internal State
         private EnemyAIState _currentState = EnemyAIState.Patrol;
@@ -101,6 +116,7 @@ namespace FPSFramework.Combat
         private static Material _sharedDroppedC4FallbackMat;
         private Light _muzzleLight;
         private Animator _animator;
+        private BotAnimationRigController _rigController;
         private CharacterController _charController;
         private float _stuckTimer;
         private Vector3 _lastMovePos;
@@ -109,10 +125,12 @@ namespace FPSFramework.Combat
         private readonly List<Vector3> _patrolWaypoints = new List<Vector3>();
         private int _currentWaypointIndex = 0;
 
-        // Timers
+        // Timers & Ammo
         private float _reactionTimer;
         private float _burstCooldownTimer;
         private bool _isBursting;
+        private int _ammoInMag;
+        private Coroutine _reloadRoutine;
 
         [Header("T-Side C4 Bomb Mechanics")]
         [SerializeField] private bool hasC4 = false;
@@ -139,12 +157,14 @@ namespace FPSFramework.Combat
         private void Awake()
         {
             CurrentHealth = maxHealth;
+            _ammoInMag = magazineSize;
 
             _ragdoll = GetComponent<HumanoidRagdollController>();
             if (_ragdoll == null)
             {
                 _ragdoll = gameObject.AddComponent<HumanoidRagdollController>();
             }
+            _rigController = GetComponent<BotAnimationRigController>();
 
             _charController = GetComponent<CharacterController>();
             if (_charController == null)
@@ -175,6 +195,9 @@ namespace FPSFramework.Combat
             {
                 _animator.applyRootMotion = false;
             }
+            CacheAnimatorParameters();
+            SetLocomotionAnim(0f, 0f, 0f, true);
+            SetAnimBool(IsReloadingHash, _hasIsReloading, false);
 
             _navAgent = GetComponent<NavMeshAgent>();
             if (_navAgent != null)
@@ -234,7 +257,8 @@ namespace FPSFramework.Combat
             if (IsFrozen || (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State == RoundState.FreezeTime))
             {
                 if (_navAgent != null && _navAgent.isOnNavMesh) _navAgent.isStopped = true;
-                if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                SetLocomotionAnim(0f, 0f, 0f, true);
+                _rigController?.SetCombatPoseState(false, null, false, true);
                 if (_charController != null && _charController.enabled && !_charController.isGrounded)
                 {
                     _charController.Move(Vector3.down * 9.81f * Time.deltaTime);
@@ -280,6 +304,12 @@ namespace FPSFramework.Combat
             // Evaluasi penglihatan bot terhadap pemain
             bool canSeePlayer = CheckLineOfSight();
 
+            // Sinkronisasi pose Animation Rigging (IK tangan kiri, aim tracking, drop weight saat reload)
+            bool shouldAim = (_currentState == EnemyAIState.Alert || _currentState == EnemyAIState.Attack) &&
+                             _playerTransform != null && !IsReloading;
+            Vector3? aimPos = _playerTransform != null ? (_playerTransform.position + Vector3.up * 1.35f) : (Vector3?)null;
+            _rigController?.SetCombatPoseState(shouldAim, aimPos, IsReloading, false);
+
             switch (_currentState)
             {
                 case EnemyAIState.Patrol:
@@ -289,7 +319,7 @@ namespace FPSFramework.Combat
                         _currentState = EnemyAIState.Alert;
                         _reactionTimer = reactionDelay;
                         if (_navAgent != null && _navAgent.isOnNavMesh) _navAgent.isStopped = true;
-                        if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                        SetLocomotionAnim(0f, 0f, 0f, true);
                     }
                     else
                     {
@@ -304,7 +334,7 @@ namespace FPSFramework.Combat
                     break;
 
                 case EnemyAIState.PlantingC4:
-                    if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                    SetLocomotionAnim(0f, 0f, 0f, true);
                     if (_charController != null && _charController.enabled && !_charController.isGrounded)
                     {
                         _charController.Move(Vector3.down * 9.81f * Time.deltaTime);
@@ -365,7 +395,7 @@ namespace FPSFramework.Combat
 
                 case EnemyAIState.Alert:
                     if (_playerTransform != null) FaceTarget(_playerTransform.position);
-                    if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                    SetLocomotionAnim(0f, 0f, 0f, true);
                     if (_charController != null && _charController.enabled && !_charController.isGrounded)
                     {
                         _charController.Move(Vector3.down * 9.81f * Time.deltaTime);
@@ -392,7 +422,7 @@ namespace FPSFramework.Combat
 
                 case EnemyAIState.Attack:
                     if (_playerTransform != null) FaceTarget(_playerTransform.position);
-                    if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                    SetLocomotionAnim(0f, 0f, 0f, true);
                     if (_charController != null && _charController.enabled && !_charController.isGrounded)
                     {
                         _charController.Move(Vector3.down * 9.81f * Time.deltaTime);
@@ -402,9 +432,16 @@ namespace FPSFramework.Combat
                         _currentState = EnemyAIState.Alert;
                         _reactionTimer = 0.5f;
                     }
-                    else if (!_isBursting && _burstCooldownTimer <= 0f)
+                    else if (!IsReloading && !_isBursting && _burstCooldownTimer <= 0f)
                     {
-                        StartCoroutine(FireBurstRoutine());
+                        if (_ammoInMag <= 0)
+                        {
+                            TriggerReload();
+                        }
+                        else
+                        {
+                            StartCoroutine(FireBurstRoutine());
+                        }
                     }
                     break;
             }
@@ -461,7 +498,7 @@ namespace FPSFramework.Combat
                     _currentState = EnemyAIState.PlantingC4;
                     _plantProgress = 0f;
                     if (_navAgent != null && _navAgent.isOnNavMesh) _navAgent.isStopped = true;
-                    if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                    SetLocomotionAnim(0f, 0f, 0f, true);
                     return;
                 }
 
@@ -476,7 +513,7 @@ namespace FPSFramework.Combat
                 _navAgent.isStopped = false;
                 _navAgent.SetDestination(targetWaypoint);
                 _baseRotation = transform.rotation;
-                if (_animator != null) { _animator.SetFloat("Speed", patrolSpeed); _animator.SetFloat("MoveY", 1.0f); }
+                SetLocomotionAnim(0f, 1f, patrolSpeed, true);
                 return;
             }
 
@@ -544,11 +581,11 @@ namespace FPSFramework.Combat
                     transform.position = nextPos;
                 }
 
-                if (_animator != null) { _animator.SetFloat("Speed", patrolSpeed); _animator.SetFloat("MoveY", 1.0f); }
+                SetLocomotionAnim(0f, 1f, patrolSpeed, _charController == null || !_charController.enabled || _charController.isGrounded);
             }
             else
             {
-                if (_animator != null) { _animator.SetFloat("Speed", 0f); _animator.SetFloat("MoveY", 0f); }
+                SetLocomotionAnim(0f, 0f, 0f, _charController == null || !_charController.enabled || _charController.isGrounded);
             }
         }
 
@@ -570,7 +607,7 @@ namespace FPSFramework.Combat
 
             for (int i = 0; i < burstShotCount; i++)
             {
-                if (IsDead || _playerTransform == null) break;
+                if (IsDead || IsReloading || _playerTransform == null || _ammoInMag <= 0) break;
 
                 ExecuteSingleShot();
                 yield return new WaitForSeconds(timeBetweenBurstShots);
@@ -578,16 +615,58 @@ namespace FPSFramework.Combat
 
             _burstCooldownTimer = burstCooldown;
             _isBursting = false;
+
+            if (!IsDead && !IsReloading && _ammoInMag <= 0)
+            {
+                TriggerReload();
+            }
+        }
+
+        public void TriggerReload()
+        {
+            if (IsDead || IsReloading || IsFrozen) return;
+            if (_reloadRoutine != null) StopCoroutine(_reloadRoutine);
+            _reloadRoutine = StartCoroutine(ReloadRoutine());
+        }
+
+        private IEnumerator ReloadRoutine()
+        {
+            IsReloading = true;
+            _isBursting = false;
+            SetAnimBool(IsReloadingHash, _hasIsReloading, true);
+            _rigController?.SetCombatPoseState(false, null, true, false);
+
+            yield return new WaitForSeconds(reloadDuration);
+
+            if (!IsDead)
+            {
+                _ammoInMag = magazineSize;
+                IsReloading = false;
+                SetAnimBool(IsReloadingHash, _hasIsReloading, false);
+            }
+            _reloadRoutine = null;
         }
 
         private void ExecuteSingleShot()
         {
+            _ammoInMag = Mathf.Max(0, _ammoInMag - 1);
+
             Vector3 muzzlePos = transform.position + transform.forward * 0.6f + Vector3.up * 1.3f;
-            Transform rifle = FindChildRecursive(transform, "Enemy_Gun_Mesh");
-            if (rifle != null)
+            if (_rigController != null && _rigController.MuzzleTip != null)
             {
-                muzzlePos = rifle.position + rifle.forward * 0.35f;
+                muzzlePos = _rigController.MuzzleTip.position;
             }
+            else
+            {
+                Transform rifle = FindChildRecursive(transform, "Enemy_Gun_Mesh");
+                if (rifle != null)
+                {
+                    muzzlePos = rifle.position + rifle.forward * 0.42f;
+                }
+            }
+
+            // Hentakan recoil prosedural pada senjata & bahu bot
+            _rigController?.TriggerRecoilKick(1.0f);
 
             Vector3 targetCenter = _playerTransform.position + Vector3.up * 1.3f;
             Vector3 shootDir = (targetCenter - muzzlePos).normalized;
@@ -714,8 +793,12 @@ namespace FPSFramework.Combat
         private void Die(bool wasHeadshot, Vector3 hitPoint, Vector3 hitDir)
         {
             StopAllCoroutines();
+            _reloadRoutine = null;
+            IsReloading = false;
             _isBursting = false;
+            SetAnimBool(IsReloadingHash, _hasIsReloading, false);
             if (_muzzleLight != null) _muzzleLight.enabled = false;
+            _rigController?.SetRigActive(false);
 
             WasHeadshot = wasHeadshot;
             KillCause cause = _lastDamageCause;
@@ -917,7 +1000,7 @@ namespace FPSFramework.Combat
                     {
                         _charController.Move(toDropped.normalized * patrolSpeed * Time.deltaTime + Vector3.down * 9.81f * Time.deltaTime);
                     }
-                    if (_animator != null) { _animator.SetFloat("Speed", patrolSpeed); _animator.SetFloat("MoveY", 1.0f); }
+                    SetLocomotionAnim(0f, 1f, patrolSpeed, true);
                     return true;
                 }
             }
@@ -1021,6 +1104,9 @@ namespace FPSFramework.Combat
         public void ResetForRound(Vector3 spawnPos, Quaternion spawnRot)
         {
             StopAllCoroutines();
+            _reloadRoutine = null;
+            IsReloading = false;
+            _ammoInMag = magazineSize;
             _isBursting = false;
             _burstCooldownTimer = 0f;
             _reactionTimer = 0f;
@@ -1059,10 +1145,14 @@ namespace FPSFramework.Combat
                     _animator.applyRootMotion = false;
                     _animator.Rebind();
                     _animator.Play("Locomotion_Standing", 0, 0f);
+                    if (_animator.layerCount > 1) _animator.Play("Rifle Idle", 1, 0f);
                     _animator.Update(0f);
                 }
+                _rigController?.ResetRig();
                 SetCollidersActive(true);
             }
+            SetLocomotionAnim(0f, 0f, 0f, true);
+            SetAnimBool(IsReloadingHash, _hasIsReloading, false);
 
             if (_navAgent != null)
             {
@@ -1212,12 +1302,17 @@ namespace FPSFramework.Combat
 
         private void SetupMuzzleLight()
         {
+            Transform muzzleTip = (_rigController != null && _rigController.MuzzleTip != null)
+                ? _rigController.MuzzleTip
+                : FindChildRecursive(transform, BotAnimationRigController.MuzzleTipName);
             Transform rifle = FindChildRecursive(transform, "Enemy_Gun_Mesh");
-            Transform parentObj = rifle != null ? rifle : transform;
+            Transform parentObj = muzzleTip != null ? muzzleTip : (rifle != null ? rifle : transform);
 
             GameObject lightObj = new GameObject("Bot_MuzzleLight");
             lightObj.transform.SetParent(parentObj, false);
-            lightObj.transform.localPosition = rifle != null ? new Vector3(0f, 0f, 0.4f) : new Vector3(0f, 1.3f, 0.6f);
+            lightObj.transform.localPosition = muzzleTip != null
+                ? Vector3.zero
+                : (rifle != null ? new Vector3(0f, 0.02f, 0.43f) : new Vector3(0f, 1.3f, 0.6f));
 
             _muzzleLight = lightObj.AddComponent<Light>();
             _muzzleLight.type = LightType.Point;
@@ -1225,6 +1320,40 @@ namespace FPSFramework.Combat
             _muzzleLight.range = 3.5f;
             _muzzleLight.intensity = 2.0f;
             _muzzleLight.enabled = false;
+        }
+
+        private void CacheAnimatorParameters()
+        {
+            _hasMoveX = _hasMoveY = _hasSpeed = _hasSpeedMult = _hasIsCrouching = _hasIsGrounded = _hasIsReloading = false;
+            if (_animator == null || _animator.runtimeAnimatorController == null) return;
+            AnimatorControllerParameter[] pars = _animator.parameters;
+            for (int i = 0; i < pars.Length; i++)
+            {
+                int h = pars[i].nameHash;
+                if (h == MoveXHash) _hasMoveX = true;
+                else if (h == MoveYHash) _hasMoveY = true;
+                else if (h == SpeedHash) _hasSpeed = true;
+                else if (h == SpeedMultiplierHash) _hasSpeedMult = true;
+                else if (h == IsCrouchingHash) _hasIsCrouching = true;
+                else if (h == IsGroundedHash) _hasIsGrounded = true;
+                else if (h == IsReloadingHash) _hasIsReloading = true;
+            }
+        }
+
+        private void SetLocomotionAnim(float moveX, float moveY, float speed, bool isGrounded)
+        {
+            if (_animator == null || !_animator.enabled || _animator.runtimeAnimatorController == null) return;
+            if (_hasMoveX) _animator.SetFloat(MoveXHash, moveX);
+            if (_hasMoveY) _animator.SetFloat(MoveYHash, moveY);
+            if (_hasSpeed) _animator.SetFloat(SpeedHash, speed);
+            if (_hasSpeedMult) _animator.SetFloat(SpeedMultiplierHash, speed > 0.1f ? Mathf.Clamp(speed / 3.5f, 0.6f, 1.25f) : 1.0f);
+            if (_hasIsGrounded) _animator.SetBool(IsGroundedHash, isGrounded);
+        }
+
+        private void SetAnimBool(int hash, bool exists, bool value)
+        {
+            if (!exists || _animator == null || _animator.runtimeAnimatorController == null) return;
+            _animator.SetBool(hash, value);
         }
 
         private void GenerateProceduralShootSound()
@@ -1286,7 +1415,7 @@ namespace FPSFramework.Combat
                 }
                 _worldLabelStyle.normal.textColor = CurrentHealth > 40f ? new Color(1f, 0.35f, 0.35f) : Color.red;
 
-                string stateTag = _currentState == EnemyAIState.Attack ? "FIRING" : (_currentState == EnemyAIState.Alert ? "ALERT" : "PATROL");
+                string stateTag = IsReloading ? "RELOAD" : (_currentState == EnemyAIState.Attack ? "FIRING" : (_currentState == EnemyAIState.Alert ? "ALERT" : "PATROL"));
                 GUI.Label(new Rect(x, y, w, h), $"[ BOT: {CurrentHealth:F0} HP | {stateTag} ]", _worldLabelStyle);
             }
         }

@@ -270,6 +270,9 @@ namespace FPSFramework.Player
         private Vector3 _originalLocalPos;
         private Quaternion _originalLocalRot;
         private Vector3 _kickbackOffset;
+        private Vector3 _kickbackRotEuler;
+        private Vector3 _reloadOffsetPos;
+        private Vector3 _reloadOffsetRotEuler;
 
         private AudioSource _audioSource;
         private FPSInputReader _inputReader;
@@ -389,6 +392,9 @@ namespace FPSFramework.Player
             CancelReload();
             ResetMuzzleFlash();
             _kickbackOffset = Vector3.zero;
+            _kickbackRotEuler = Vector3.zero;
+            _reloadOffsetPos = Vector3.zero;
+            _reloadOffsetRotEuler = Vector3.zero;
             EquipSlideOffsetY = 0f;
             if (_originalLocalPos != Vector3.zero)
             {
@@ -402,7 +408,16 @@ namespace FPSFramework.Player
             ResetScope();
             CancelReload();
             ResetMuzzleFlash();
+            _kickbackOffset = Vector3.zero;
+            _kickbackRotEuler = Vector3.zero;
+            _reloadOffsetPos = Vector3.zero;
+            _reloadOffsetRotEuler = Vector3.zero;
             EquipSlideOffsetY = 0f;
+            if (_originalLocalPos != Vector3.zero)
+            {
+                transform.localPosition = _originalLocalPos;
+                transform.localRotation = _originalLocalRot;
+            }
             if (_boltRoutine != null)
             {
                 StopCoroutine(_boltRoutine);
@@ -438,6 +453,8 @@ namespace FPSFramework.Player
 
             IsReloading = false;
             _reloadTimer = 0f;
+            _reloadOffsetPos = Vector3.zero;
+            _reloadOffsetRotEuler = Vector3.zero;
         }
 
         private void Update()
@@ -544,11 +561,17 @@ namespace FPSFramework.Player
                 }
             }
 
-            // Terapkan viewmodel kickback
+            // Terapkan viewmodel kickback (posisi + rotasi hentakan halus)
             _kickbackOffset += new Vector3(
                 Random.Range(-0.005f, 0.005f),
                 kickbackUp,
                 -kickbackDistance
+            );
+            float rotPitch = isSniper ? 4.8f : 2.2f;
+            _kickbackRotEuler = new Vector3(
+                Mathf.Clamp(_kickbackRotEuler.x - rotPitch, -8.5f, 0f),
+                _kickbackRotEuler.y + Random.Range(-0.6f, 0.6f),
+                Mathf.Clamp(_kickbackRotEuler.z + Random.Range(-1.4f, 1.4f), -3.5f, 3.5f)
             );
 
             // Trigger Muzzle Flash VFX
@@ -866,10 +889,31 @@ namespace FPSFramework.Player
 
         private void UpdateViewmodelAnimation()
         {
-            // Kembalikan sentakan recoil kembali ke posisi default (exponential damping)
-            // dan gabungkan offset slide holster/equip dari FPSWeaponManager agar tidak saling menimpa.
-            _kickbackOffset = Vector3.Lerp(_kickbackOffset, Vector3.zero, 1f - Mathf.Exp(-kickbackReturnSpeed * Time.deltaTime));
-            transform.localPosition = _originalLocalPos + _kickbackOffset + new Vector3(0f, EquipSlideOffsetY, 0f);
+            // Kembalikan sentakan recoil kembali ke posisi & rotasi default (exponential damping)
+            // serta tambahkan pose prosedural reload & offset slide holster/equip agar tidak saling menimpa.
+            float kickLerp = 1f - Mathf.Exp(-kickbackReturnSpeed * Time.deltaTime);
+            _kickbackOffset = Vector3.Lerp(_kickbackOffset, Vector3.zero, kickLerp);
+            _kickbackRotEuler = Vector3.Lerp(_kickbackRotEuler, Vector3.zero, kickLerp);
+
+            Vector3 targetReloadPos = Vector3.zero;
+            Vector3 targetReloadRot = Vector3.zero;
+            if (IsReloading && reloadDuration > 0.05f)
+            {
+                float progress = Mathf.Clamp01(_reloadTimer / reloadDuration);
+                // Smooth envelope naik di 18% awal, tahan saat ganti mag, lalu turun di 22% akhir
+                float weight = progress < 0.18f
+                    ? Mathf.SmoothStep(0f, 1f, progress / 0.18f)
+                    : (progress > 0.78f ? Mathf.SmoothStep(1f, 0f, (progress - 0.78f) / 0.22f) : 1f);
+                targetReloadPos = new Vector3(-0.03f, -0.075f, -0.02f) * weight;
+                targetReloadRot = new Vector3(14f, -8f, 20f) * weight;
+            }
+
+            float reloadLerp = 1f - Mathf.Exp(-12f * Time.deltaTime);
+            _reloadOffsetPos = Vector3.Lerp(_reloadOffsetPos, targetReloadPos, reloadLerp);
+            _reloadOffsetRotEuler = Vector3.Lerp(_reloadOffsetRotEuler, targetReloadRot, reloadLerp);
+
+            transform.localPosition = _originalLocalPos + _kickbackOffset + _reloadOffsetPos + new Vector3(0f, EquipSlideOffsetY, 0f);
+            transform.localRotation = _originalLocalRot * Quaternion.Euler(_kickbackRotEuler + _reloadOffsetRotEuler);
         }
 
         public bool IsAmmoFull() => CurrentAmmo >= magazineSize && ReserveAmmo >= maxReserveAmmo;
@@ -904,6 +948,9 @@ namespace FPSFramework.Player
             CurrentSprayOffset = Vector2.zero;
             CurrentSpread = baseSpread;
             _kickbackOffset = Vector3.zero;
+            _kickbackRotEuler = Vector3.zero;
+            _reloadOffsetPos = Vector3.zero;
+            _reloadOffsetRotEuler = Vector3.zero;
             EquipSlideOffsetY = 0f;
         }
 

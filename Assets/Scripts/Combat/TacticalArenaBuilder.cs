@@ -999,29 +999,14 @@ namespace FPSFramework.Combat
                 visorObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedVisorMat;
             }
 
-            // Tempel senjata ke tulang RightHand agar tidak mengambang saat animasi & ragdoll mati
-            Transform rightHandBone = FindBoneRecursive(botObj.transform, "RightHand");
-            GameObject gunObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            gunObj.name = "Enemy_Gun_Mesh";
-            if (rightHandBone != null)
-            {
-                gunObj.transform.SetParent(rightHandBone, false);
-                gunObj.transform.localPosition = new Vector3(0.05f, 0.08f, 0.22f);
-                gunObj.transform.localRotation = Quaternion.identity;
-            }
-            else
-            {
-                gunObj.transform.SetParent(botObj.transform, false);
-                gunObj.transform.localPosition = new Vector3(0.35f, 1.0f, 0.5f);
-            }
-            gunObj.transform.localScale = new Vector3(0.1f, 0.15f, 0.7f);
-            SafeDestroy(gunObj.GetComponent<Collider>());
-
             if (_sharedGunMat == null) _sharedGunMat = new Material(urpShader) { color = new Color(0.12f, 0.12f, 0.14f), name = "Mat_BotRifle" };
-            gunObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedGunMat;
 
+            // 1. Inisialisasi ragdoll lebih dulu agar hanya mengikat 11 tulang Mixamo (bukan rig/target/senjata)
             HumanoidRagdollController ragdoll = botObj.AddComponent<HumanoidRagdollController>();
             ragdoll.InitializeRagdoll();
+
+            // 2. Bangun hierarki senjata unit-scale + LeftHand_Grip_Target + Animation Rigging (IK & Aim)
+            BotAnimationRigController.BuildOrEnsureRig(botObj, _sharedGunMat);
 
             EnemyHumanoidAI ai = botObj.AddComponent<EnemyHumanoidAI>();
             ai.SetPatrolWaypoints(waypoints);
@@ -1029,17 +1014,6 @@ namespace FPSFramework.Combat
 
             Debug.Log($"[TacticalArenaBuilder] Bot '{botName}' berhasil di-spawn di {spawnPos}. hasC4: {hasC4}");
             return ai;
-        }
-
-        private static Transform FindBoneRecursive(Transform parent, string boneName)
-        {
-            if (parent.name.Contains(boneName)) return parent;
-            for (int i = 0; i < parent.childCount; i++)
-            {
-                Transform found = FindBoneRecursive(parent.GetChild(i), boneName);
-                if (found != null) return found;
-            }
-            return null;
         }
 
         private static void SafeDestroy(Object obj)

@@ -353,17 +353,19 @@ namespace FPSFramework.Player
 
                 if (t < 0.35f)
                 {
-                    // Fase ayunan cepat ke depan-samping
+                    // Fase ayunan cepat ke depan-samping (ease-out cubic agar bertenaga)
                     float forwardT = t / 0.35f;
-                    transform.localPosition = Vector3.Lerp(_defaultLocalPos, _defaultLocalPos + slashOffset, forwardT);
-                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot, _defaultLocalRot * slashRot, forwardT);
+                    float eased = 1f - Mathf.Pow(1f - forwardT, 3f);
+                    transform.localPosition = Vector3.Lerp(_defaultLocalPos, _defaultLocalPos + slashOffset, eased);
+                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot, _defaultLocalRot * slashRot, eased);
                 }
                 else
                 {
-                    // Fase pemulihan kembali ke posisi siaga
+                    // Fase pemulihan kembali ke posisi siaga (smoothstep)
                     float recoverT = (t - 0.35f) / 0.65f;
-                    transform.localPosition = Vector3.Lerp(_defaultLocalPos + slashOffset, _defaultLocalPos, recoverT);
-                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot * slashRot, _defaultLocalRot, recoverT);
+                    float eased = recoverT * recoverT * (3f - 2f * recoverT);
+                    transform.localPosition = Vector3.Lerp(_defaultLocalPos + slashOffset, _defaultLocalPos, eased);
+                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot * slashRot, _defaultLocalRot, eased);
                 }
 
                 yield return null;
@@ -391,17 +393,19 @@ namespace FPSFramework.Player
 
                 if (t < 0.28f)
                 {
-                    // Tusuk cepat ke depan
+                    // Tusuk cepat ke depan (ease-out cubic)
                     float thrustT = t / 0.28f;
-                    transform.localPosition = Vector3.Lerp(_defaultLocalPos, _defaultLocalPos + stabOffset, thrustT);
-                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot, _defaultLocalRot * stabRot, thrustT);
+                    float eased = 1f - Mathf.Pow(1f - thrustT, 3f);
+                    transform.localPosition = Vector3.Lerp(_defaultLocalPos, _defaultLocalPos + stabOffset, eased);
+                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot, _defaultLocalRot * stabRot, eased);
                 }
                 else
                 {
-                    // Tarik kembali ke posisi siaga
+                    // Tarik kembali ke posisi siaga (smoothstep)
                     float pullT = (t - 0.28f) / 0.72f;
-                    transform.localPosition = Vector3.Lerp(_defaultLocalPos + stabOffset, _defaultLocalPos, pullT);
-                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot * stabRot, _defaultLocalRot, pullT);
+                    float eased = pullT * pullT * (3f - 2f * pullT);
+                    transform.localPosition = Vector3.Lerp(_defaultLocalPos + stabOffset, _defaultLocalPos, eased);
+                    transform.localRotation = Quaternion.Slerp(_defaultLocalRot * stabRot, _defaultLocalRot, eased);
                 }
 
                 yield return null;

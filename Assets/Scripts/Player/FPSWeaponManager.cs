@@ -767,13 +767,14 @@ namespace FPSFramework.Player
                 {
                     t += Time.deltaTime;
                     float ratio = halfDur > 0.001f ? Mathf.Clamp01(t / halfDur) : 1f;
+                    float eased = ratio * ratio * (3f - 2f * ratio);
                     if (currentGun != null)
                     {
-                        currentGun.EquipSlideOffsetY = Mathf.Lerp(0f, -0.14f, ratio);
+                        currentGun.EquipSlideOffsetY = Mathf.Lerp(0f, -0.14f, eased);
                     }
                     else
                     {
-                        currentObj.transform.localPosition = Vector3.Lerp(origPos, downPos, ratio);
+                        currentObj.transform.localPosition = Vector3.Lerp(origPos, downPos, eased);
                     }
                     yield return null;
                 }
@@ -826,13 +827,14 @@ namespace FPSFramework.Player
                 {
                     t += Time.deltaTime;
                     float ratio = halfDur > 0.001f ? Mathf.Clamp01(t / halfDur) : 1f;
+                    float eased = 1f - Mathf.Pow(1f - ratio, 3f);
                     if (nextGun != null)
                     {
-                        nextGun.EquipSlideOffsetY = Mathf.Lerp(-0.14f, 0f, ratio);
+                        nextGun.EquipSlideOffsetY = Mathf.Lerp(-0.14f, 0f, eased);
                     }
                     else
                     {
-                        nextObj.transform.localPosition = Vector3.Lerp(startPos, targetPos, ratio);
+                        nextObj.transform.localPosition = Vector3.Lerp(startPos, targetPos, eased);
                     }
                     yield return null;
                 }

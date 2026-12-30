@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Animations.Rigging;
 
 namespace FPSFramework.Combat
 {
@@ -28,6 +29,8 @@ namespace FPSFramework.Combat
         [SerializeField] private float headshotImpulseMultiplier = 22f;
 
         private Animator _animator;
+        private RigBuilder _rigBuilder;
+        private BotAnimationRigController _rigController;
         private CharacterController _charController;
         private readonly List<BoneTransformRecord> _boneRecords = new List<BoneTransformRecord>();
         private Rigidbody _rootHipsRb;
@@ -48,6 +51,8 @@ namespace FPSFramework.Combat
             if (_isRagdollInitialized) return;
 
             _animator = GetComponentInChildren<Animator>();
+            _rigBuilder = GetComponentInChildren<RigBuilder>(true);
+            _rigController = GetComponent<BotAnimationRigController>();
             _charController = GetComponent<CharacterController>();
 
             Transform hips = FindBoneRecursive(transform, "Hips");
@@ -247,6 +252,20 @@ namespace FPSFramework.Combat
         {
             IsRagdollActive = active;
 
+            if (_rigController == null) _rigController = GetComponent<BotAnimationRigController>();
+            if (_rigBuilder == null) _rigBuilder = GetComponentInChildren<RigBuilder>(true);
+
+            // Nonaktifkan / pulihkan Animation Rigging agar tidak melawan fisika ragdoll
+            if (active)
+            {
+                if (_rigController != null) _rigController.SetRigActive(false);
+                else if (_rigBuilder != null) _rigBuilder.enabled = false;
+            }
+            else if (_rigController == null && _rigBuilder != null)
+            {
+                _rigBuilder.enabled = true;
+            }
+
             if (_animator != null)
             {
                 _animator.enabled = !active;
@@ -351,13 +370,28 @@ namespace FPSFramework.Combat
 
             SetRagdollState(false);
 
-            // Rebind animator untuk mengunci kembali pose tegak
+            // Rebind animator untuk mengunci kembali pose tegak (Base + UpperBody)
             if (_animator != null)
             {
                 _animator.enabled = true;
                 _animator.Rebind();
                 _animator.Play("Locomotion_Standing", 0, 0f);
+                if (_animator.layerCount > 1)
+                {
+                    _animator.Play("Rifle Idle", 1, 0f);
+                }
                 _animator.Update(0f);
+            }
+
+            if (_rigController == null) _rigController = GetComponent<BotAnimationRigController>();
+            if (_rigController != null)
+            {
+                _rigController.ResetRig();
+            }
+            else if (_rigBuilder != null)
+            {
+                _rigBuilder.enabled = true;
+                if (Application.isPlaying) _rigBuilder.Build();
             }
 
             if (_charController != null)
