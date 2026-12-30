@@ -17,6 +17,20 @@
       },
       "hash": "885664f096d710e3f60d06e5592f0ce209904301"
     },
+    "com.cqf.outline": {
+      "version": "https://github.com/CristianQiu/Unity-URP-Outline.git#f7e75b21e88dbcb384a4d44668a0c80adcc0e756",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "f7e75b21e88dbcb384a4d44668a0c80adcc0e756"
+    },
+    "com.cqf.urpvolumetricfog": {
+      "version": "https://github.com/CristianQiu/Unity-URP-Volumetric-Light.git#354ebc5b6ed3c2c40dc9797c813b56d5da213c4e",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "354ebc5b6ed3c2c40dc9797c813b56d5da213c4e"
+    },
     "com.unity.ai.navigation": {
       "version": "2.0.14",
       "depth": 0,

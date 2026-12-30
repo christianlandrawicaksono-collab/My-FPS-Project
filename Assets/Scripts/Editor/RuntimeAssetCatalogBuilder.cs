@@ -23,7 +23,7 @@ namespace FPSFramework.EditorTools
             {
                 if (Application.isPlaying) return;
                 RuntimeAssetCatalog existing = AssetDatabase.LoadAssetAtPath<RuntimeAssetCatalog>(AssetPath);
-                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null || existing.mainAudioMixer == null || existing.sfxMixerGroup == null || existing.voiceMixerGroup == null || existing.uiMixerGroup == null)
+                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null || existing.mainAudioMixer == null || existing.sfxMixerGroup == null || existing.voiceMixerGroup == null || existing.uiMixerGroup == null || existing.bulletHoleDecalMat == null || existing.scorchDecalMat == null || existing.blastFireballMat == null || existing.muzzleFlashMat == null)
                 {
                     BuildOrSyncCatalog();
                 }
@@ -89,6 +89,16 @@ namespace FPSFramework.EditorTools
             catalog.botAnimatorController = Load<RuntimeAnimatorController>("Assets/Models/Characters/Mixamo/Player_AnimatorController.controller");
             catalog.woodBrightMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_bright.mat");
             catalog.woodDarkMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_dark.mat");
+
+            // VFX & URP Decal Materials
+            catalog.bulletHoleDecalMat = Load<Material>("Assets/Materials/VFX/Mat_BulletHole_Decal.mat");
+            catalog.scorchDecalMat = Load<Material>("Assets/Materials/VFX/Mat_Scorch_Decal.mat");
+            catalog.blastFireballMat = Load<Material>("Assets/Materials/VFX/Mat_BlastFireball_Transparent.mat");
+            catalog.shockwaveMat = Load<Material>("Assets/Materials/VFX/Mat_Shockwave_Additive.mat");
+            catalog.smokeMat = Load<Material>("Assets/Materials/VFX/Mat_Smoke_Transparent.mat");
+            catalog.muzzleFlashMat = Load<Material>("Assets/Materials/VFX/Mat_MuzzleFlash_Additive.mat");
+            catalog.impactSparkMat = Load<Material>("Assets/Materials/VFX/Mat_ImpactSpark_Additive.mat");
+            catalog.tracerMat = Load<Material>("Assets/Materials/VFX/Mat_Tracer_Additive.mat");
 
             // Rifle & Shared Combat SFX
             catalog.rifleShootSound = Load<AudioClip>("Assets/Audio/SFX/AK_Sound.wav");

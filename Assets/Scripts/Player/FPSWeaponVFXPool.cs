@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using FPSFramework.Combat;
 
 namespace FPSFramework.Player
 {
@@ -7,9 +9,9 @@ namespace FPSFramework.Player
     /// Pool terpusat & bebas kebocoran (zero-leak) untuk VFX senjata:
     /// - Bullet tracers (LineRenderer)
     /// - Shell casings (per prefab key / procedural fallback)
-    /// - Bullet hole decals (world-space quad agar tidak melar di dinding berskala)
+    /// - Bullet hole decals (URP DecalProjector — zero Z-fighting & zero wall-scale distortion)
     /// - Impact sparks (1 ParticleSystem bersama — mencegah tumpukan WeaponImpactSparks_Pool)
-    /// Seluruh Material & Texture2D milik runtime disimpan sekali dan dihancurkan bersih di OnDestroy().
+    /// Seluruh Material & Texture2D fallback milik runtime disimpan sekali dan dihancurkan bersih di OnDestroy().
     /// </summary>
     public class FPSWeaponVFXPool : MonoBehaviour
     {
@@ -20,10 +22,12 @@ namespace FPSFramework.Player
         private const int MaxBulletHoles = 50;
         private const int MaxCasingsPerKey = 24;
         private const float BulletHoleLifetime = 25f;
+        private const float BulletHoleFadeOutDuration = 4f;
 
         private struct TimedEntry
         {
             public GameObject Obj;
+            public DecalProjector Decal;
             public float ExpireAt;
             public GameObject PoolKey;
         }
@@ -134,7 +138,7 @@ namespace FPSFramework.Player
                 }
             }
 
-            // Recycle expired bullet holes
+            // Recycle expired bullet holes (with smooth fadeFactor transition on URP DecalProjector)
             for (int i = _activeBulletHoles.Count - 1; i >= 0; i--)
             {
                 TimedEntry entry = _activeBulletHoles[i];
@@ -143,11 +147,17 @@ namespace FPSFramework.Player
                     _activeBulletHoles.RemoveAt(i);
                     continue;
                 }
-                if (now >= entry.ExpireAt)
+                float remaining = entry.ExpireAt - now;
+                if (remaining <= 0f)
                 {
+                    if (entry.Decal != null) entry.Decal.fadeFactor = 1f;
                     entry.Obj.SetActive(false);
                     _freeBulletHoles.Enqueue(entry.Obj);
                     _activeBulletHoles.RemoveAt(i);
+                }
+                else if (entry.Decal != null && remaining < BulletHoleFadeOutDuration)
+                {
+                    entry.Decal.fadeFactor = Mathf.Clamp01(remaining / BulletHoleFadeOutDuration);
                 }
             }
 
@@ -183,13 +193,21 @@ namespace FPSFramework.Player
             }
             else
             {
-                if (_sharedTracerMat == null && _spriteDefaultShader != null)
+                Material catalogTracer = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.tracerMat : null;
+                if (catalogTracer != null)
                 {
-                    _sharedTracerMat = new Material(_spriteDefaultShader) { name = "Mat_SharedTracer" };
+                    line.sharedMaterial = catalogTracer;
                 }
-                line.sharedMaterial = _sharedTracerMat;
-                line.startColor = new Color(1f, 0.85f, 0.4f, 0.8f);
-                line.endColor = new Color(1f, 0.5f, 0.1f, 0.2f);
+                else
+                {
+                    if (_sharedTracerMat == null && _spriteDefaultShader != null)
+                    {
+                        _sharedTracerMat = new Material(_spriteDefaultShader) { name = "Mat_SharedTracer" };
+                    }
+                    line.sharedMaterial = _sharedTracerMat;
+                }
+                line.startColor = new Color(1f, 0.85f, 0.45f, 0.9f);
+                line.endColor = new Color(1f, 0.48f, 0.1f, 0.15f);
             }
 
             line.gameObject.SetActive(true);
@@ -254,14 +272,32 @@ namespace FPSFramework.Player
             GameObject hole = AcquireBulletHole();
             if (hole == null) return;
 
-            hole.transform.position = hit.point + (hit.normal * 0.0025f);
-            hole.transform.rotation = Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-            hole.transform.localScale = Vector3.one * Random.Range(0.045f, 0.065f);
+            float holeSize = Random.Range(0.085f, 0.125f);
+            DecalProjector decal = hole.GetComponent<DecalProjector>();
+            if (decal != null)
+            {
+                // URP DecalProjector memproyeksi sepanjang local +Z -> arahkan ke dalam permukaan (-hit.normal)
+                hole.transform.SetPositionAndRotation(
+                    hit.point,
+                    Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f)));
+                hole.transform.localScale = Vector3.one;
+                decal.size = new Vector3(holeSize, holeSize, 0.30f);
+                decal.pivot = Vector3.zero;
+                decal.fadeFactor = 1f;
+            }
+            else
+            {
+                hole.transform.position = hit.point + (hit.normal * 0.0025f);
+                hole.transform.rotation = Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
+                hole.transform.localScale = Vector3.one * (holeSize * 0.6f);
+            }
+
             hole.SetActive(true);
 
             _activeBulletHoles.Add(new TimedEntry
             {
                 Obj = hole,
+                Decal = decal,
                 ExpireAt = Time.time + BulletHoleLifetime,
                 PoolKey = null
             });
@@ -282,6 +318,25 @@ namespace FPSFramework.Player
                 if (oldest.Obj != null) return oldest.Obj;
             }
 
+            Material decalMat = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.bulletHoleDecalMat : null;
+            if (decalMat != null)
+            {
+                GameObject decalObj = new GameObject("BulletHole_Decal_Pooled");
+                decalObj.transform.SetParent(_bulletHoleRoot, false);
+                DecalProjector projector = decalObj.AddComponent<DecalProjector>();
+                projector.material = decalMat;
+                projector.drawDistance = 55f;
+                projector.fadeScale = 0.85f;
+                projector.startAngleFade = 60f;
+                projector.endAngleFade = 85f;
+                projector.scaleMode = DecalScaleMode.InheritFromHierarchy;
+                projector.size = new Vector3(0.10f, 0.10f, 0.30f);
+                projector.pivot = Vector3.zero;
+                projector.fadeFactor = 1f;
+                return decalObj;
+            }
+
+            // Fallback quad hanya jika RuntimeAssetCatalog belum memiliki Mat_BulletHole_Decal
             if (_sharedBulletHoleMat == null)
             {
                 _sharedBulletHoleMat = CreateBulletHoleMaterial();
@@ -472,11 +527,12 @@ namespace FPSFramework.Player
         {
             for (int i = _activeBulletHoles.Count - 1; i >= 0; i--)
             {
-                GameObject hole = _activeBulletHoles[i].Obj;
-                if (hole != null)
+                TimedEntry entry = _activeBulletHoles[i];
+                if (entry.Obj != null)
                 {
-                    hole.SetActive(false);
-                    _freeBulletHoles.Enqueue(hole);
+                    if (entry.Decal != null) entry.Decal.fadeFactor = 1f;
+                    entry.Obj.SetActive(false);
+                    _freeBulletHoles.Enqueue(entry.Obj);
                 }
             }
             _activeBulletHoles.Clear();
@@ -562,12 +618,20 @@ namespace FPSFramework.Player
             shape.radius = 0.02f;
 
             var psRenderer = sparkObj.GetComponent<ParticleSystemRenderer>();
-            if (_sharedSparkMat == null && _unlitShader != null)
+            Material catalogSpark = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.impactSparkMat : null;
+            if (catalogSpark != null)
             {
-                _sharedSparkMat = new Material(_unlitShader) { name = "Mat_SharedImpactSparks" };
-                _sharedSparkMat.color = new Color(1f, 0.85f, 0.3f);
+                psRenderer.sharedMaterial = catalogSpark;
             }
-            if (_sharedSparkMat != null) psRenderer.sharedMaterial = _sharedSparkMat;
+            else
+            {
+                if (_sharedSparkMat == null && _unlitShader != null)
+                {
+                    _sharedSparkMat = new Material(_unlitShader) { name = "Mat_SharedImpactSparks" };
+                    _sharedSparkMat.color = new Color(1f, 0.85f, 0.3f);
+                }
+                if (_sharedSparkMat != null) psRenderer.sharedMaterial = _sharedSparkMat;
+            }
         }
 
         private Material CreateBulletHoleMaterial()

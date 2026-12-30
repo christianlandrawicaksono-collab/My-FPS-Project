@@ -282,6 +282,7 @@ namespace FPSFramework.Player
         private Light _muzzleLight;
         private GameObject _muzzleFlashQuad;
         private Material _muzzleFlashMat;
+        private bool _ownsMuzzleFlashMat;
         private Coroutine _muzzleFlashRoutine;
 
         private void Awake()
@@ -415,11 +416,12 @@ namespace FPSFramework.Player
 
         private void OnDestroy()
         {
-            if (_muzzleFlashMat != null)
+            if (_ownsMuzzleFlashMat && _muzzleFlashMat != null)
             {
                 Destroy(_muzzleFlashMat);
-                _muzzleFlashMat = null;
             }
+            _muzzleFlashMat = null;
+            _ownsMuzzleFlashMat = false;
         }
 
         /// <summary>
@@ -703,18 +705,31 @@ namespace FPSFramework.Player
             _muzzleLight.intensity = 2.5f;
             _muzzleLight.enabled = false;
 
-            // Quad mesh untuk visual kilatan api
+            // Quad mesh untuk visual kilatan api (Additive starburst texture dari RuntimeAssetCatalog)
             _muzzleFlashQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
             _muzzleFlashQuad.name = "MuzzleFlashSprite";
             _muzzleFlashQuad.transform.SetParent(muzzle, false);
             _muzzleFlashQuad.transform.localPosition = Vector3.forward * 0.22f;
-            _muzzleFlashQuad.transform.localScale = Vector3.one * 0.12f;
+            _muzzleFlashQuad.transform.localScale = Vector3.one * 0.22f;
             Destroy(_muzzleFlashQuad.GetComponent<Collider>());
 
-            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            _muzzleFlashMat = new Material(unlitShader) { name = "Mat_MuzzleFlash_Instance" };
-            _muzzleFlashMat.color = new Color(1f, 0.9f, 0.45f, 0.95f);
-            _muzzleFlashQuad.GetComponent<MeshRenderer>().sharedMaterial = _muzzleFlashMat;
+            Material catalogFlash = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.muzzleFlashMat : null;
+            if (catalogFlash != null)
+            {
+                _muzzleFlashMat = catalogFlash;
+                _ownsMuzzleFlashMat = false;
+            }
+            else
+            {
+                Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                _muzzleFlashMat = new Material(unlitShader) { name = "Mat_MuzzleFlash_Instance" };
+                _muzzleFlashMat.color = new Color(1f, 0.9f, 0.45f, 0.95f);
+                _ownsMuzzleFlashMat = true;
+            }
+            MeshRenderer mr = _muzzleFlashQuad.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = _muzzleFlashMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
             _muzzleFlashQuad.SetActive(false);
         }
 
@@ -735,7 +750,7 @@ namespace FPSFramework.Player
             if (_muzzleFlashQuad != null)
             {
                 _muzzleFlashQuad.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-                _muzzleFlashQuad.transform.localScale = Vector3.one * Random.Range(0.09f, 0.14f);
+                _muzzleFlashQuad.transform.localScale = Vector3.one * Random.Range(0.16f, 0.25f);
                 _muzzleFlashQuad.SetActive(true);
             }
 

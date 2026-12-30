@@ -127,7 +127,8 @@ namespace FPSFramework.Player
             if (_overlayCameraData != null)
             {
                 _overlayCameraData.renderType = CameraRenderType.Overlay;
-                ApplyClearDepth(_overlayCameraData);
+                _overlayCameraData.renderPostProcessing = false; // Hindari double-pass fog/outline/bloom pada overlay
+                VerifyOverlayClearDepth(_overlayCameraData);
             }
 
             _overlayCamera.clearFlags = CameraClearFlags.Depth;
@@ -147,27 +148,29 @@ namespace FPSFramework.Player
 
             if (_overlayCameraData != null)
             {
-                ApplyClearDepth(_overlayCameraData);
+                VerifyOverlayClearDepth(_overlayCameraData);
             }
         }
 
-        private void ApplyClearDepth(UniversalAdditionalCameraData camData)
+        private void VerifyOverlayClearDepth(UniversalAdditionalCameraData camData)
         {
             if (camData == null) return;
-            try
+            // Di URP 17.x, Overlay camera baru secara default memiliki clearDepth = true tanpa perlu refleksi privat.
+            if (!camData.clearDepth)
             {
-                // Mengaktifkan m_ClearDepth pada Overlay Camera URP agar depth buffer dunia di-clear
-                // Ini mencegah senjata tertutup/termakan oleh depth dinding saat berada dekat permukaan objek
-                var field = typeof(UniversalAdditionalCameraData).GetField("m_ClearDepth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                if (field != null)
-                {
-                    field.SetValue(camData, true);
-                }
+                Debug.LogWarning("[FPSWeaponOverlayCamera] Overlay camera clearDepth bernilai false; senjata berisiko tertutup dinding. Periksa konfigurasi URP camera.");
             }
-            catch (System.Exception ex)
+        }
+
+        private void OnDestroy()
+        {
+            if (_baseCameraData != null && _overlayCamera != null)
             {
-                Debug.LogWarning($"[FPSWeaponOverlayCamera] Gagal mengaktifkan clearDepth via reflection: {ex.Message}");
+                _baseCameraData.cameraStack.Remove(_overlayCamera);
             }
+            _overlayCamera = null;
+            _overlayCameraData = null;
+            _baseCameraData = null;
         }
 
         /// <summary>

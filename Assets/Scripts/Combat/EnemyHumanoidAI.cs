@@ -74,6 +74,7 @@ namespace FPSFramework.Combat
                 SafeDestroy(ActiveDroppedC4);
                 ActiveDroppedC4 = null;
             }
+            PlantedC4.RefreshOutlinePassState();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -865,7 +866,9 @@ namespace FPSFramework.Combat
             l.intensity = 2.0f;
 
             FPSWeaponManager.FixRenderersMaterials(dropped);
+            PlantedC4.ApplyOutlineLayer(dropped);
             ActiveDroppedC4 = dropped;
+            PlantedC4.RefreshOutlinePassState();
             return dropped;
         }
 
@@ -881,6 +884,7 @@ namespace FPSFramework.Combat
                 HasC4 = true;
                 ActiveDroppedC4 = null;
                 SafeDestroy(dropped);
+                PlantedC4.RefreshOutlinePassState();
                 Debug.Log($"[EnemyHumanoidAI] Bot {name} mengambil C4 yang terjatuh di tanah!");
 
                 // Arahkan bot menuju Site terdekat, skip waypoint yang sudah terlewati di belakang Z bot

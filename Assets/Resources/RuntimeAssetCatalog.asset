@@ -29,6 +29,14 @@ MonoBehaviour:
   botAnimatorController: {fileID: 9100000, guid: 8e5f2a1b9c3d4e5f6a7b8c9d0e1f2a3b, type: 2}
   woodBrightMat: {fileID: 2100000, guid: 4e2f8a2454aca924b9d1a9b1bc34e4c9, type: 2}
   woodDarkMat: {fileID: 2100000, guid: 9dc3e727d6e4bb24cb8f70536d1f440c, type: 2}
+  bulletHoleDecalMat: {fileID: 2100000, guid: 82b76a14de5aff94d8b462ce1ab598d6, type: 2}
+  scorchDecalMat: {fileID: 2100000, guid: 327eb8368b199504bbdc7b8f09a05c6a, type: 2}
+  blastFireballMat: {fileID: 2100000, guid: 0a6573c6193c06b42963a3a5dc338aa2, type: 2}
+  shockwaveMat: {fileID: 2100000, guid: 54a07dd1cbeff4842a49907a41148cb9, type: 2}
+  smokeMat: {fileID: 2100000, guid: 25d90815590d8d24ba908d6eed072056, type: 2}
+  muzzleFlashMat: {fileID: 2100000, guid: 4c753619eef0ed0419c2c171a9d42677, type: 2}
+  impactSparkMat: {fileID: 2100000, guid: 346258d2e257afd498d51277604bdf56, type: 2}
+  tracerMat: {fileID: 2100000, guid: ceca879b2d6305a4088ceeebbd758b03, type: 2}
   rifleShootSound: {fileID: 8300000, guid: a159a5b2cfb6c7d4280fcf0e1645357a, type: 3}
   rifleReloadSound: {fileID: 8300000, guid: ee2788e0638223948ba2700e569d13d6, type: 3}
   rifleEquipSound: {fileID: 8300000, guid: 43c1734fa36d1674caeee38cab0f249e, type: 3}

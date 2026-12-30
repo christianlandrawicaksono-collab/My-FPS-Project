@@ -39,6 +39,39 @@ namespace FPSFramework.Combat
         public static event System.Action<PlantedC4> OnAnyDefuseStarted;
         public static event System.Action<float, float> OnAnyDefuseProgress; // current, required
 
+        // Zero-overhead C4 outline tracking via RenderingLayerMask "Outline_1"
+        private static int _activeOutlinedC4Count = 0;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetOutlineTracking()
+        {
+            _activeOutlinedC4Count = 0;
+            OutlineRendererFeature.ForceCullPass = true;
+        }
+
+        public static void ApplyOutlineLayer(GameObject obj)
+        {
+            if (obj == null) return;
+            uint outlineMask = RenderingLayerMask.GetMask("Outline_1");
+            if (outlineMask == 0u) return;
+
+            Renderer[] renderers = obj.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                if (renderers[i] != null)
+                {
+                    renderers[i].renderingLayerMask |= outlineMask;
+                }
+            }
+        }
+
+        public static void RefreshOutlinePassState()
+        {
+            bool hasDropped = EnemyHumanoidAI.ActiveDroppedC4 != null;
+            bool hasPlanted = ActiveC4 != null && !ActiveC4.HasDetonated;
+            OutlineRendererFeature.ForceCullPass = !(hasDropped || hasPlanted || _activeOutlinedC4Count > 0);
+        }
+
         // Audio & Visual Helpers
         private AudioSource _audioSource;
         private Light _indicatorLight;
@@ -99,6 +132,8 @@ namespace FPSFramework.Combat
             c4Comp.SiteName = site;
 
             FPSWeaponManager.FixRenderersMaterials(c4Root);
+            ApplyOutlineLayer(c4Root);
+            RefreshOutlinePassState();
 
             return c4Comp;
         }
@@ -119,11 +154,14 @@ namespace FPSFramework.Combat
                     else DestroyImmediate(c.gameObject);
                 }
             }
+            RefreshOutlinePassState();
         }
 
         private void Awake()
         {
             ActiveC4 = this;
+            _activeOutlinedC4Count++;
+            RefreshOutlinePassState();
             RemainingTime = bombDuration;
 
             _audioSource = gameObject.AddComponent<AudioSource>();
@@ -438,54 +476,122 @@ namespace FPSFramework.Combat
 
             Light blastLight = blastObj.AddComponent<Light>();
             blastLight.type = LightType.Point;
-            blastLight.color = new Color(1.0f, 0.45f, 0.15f);
-            blastLight.range = 35f;
-            blastLight.intensity = 15f;
+            blastLight.color = new Color(1.0f, 0.50f, 0.16f);
+            blastLight.range = 40f;
+            blastLight.intensity = 22f;
 
-            GameObject fireball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            fireball.transform.SetParent(blastObj.transform, false);
-            fireball.transform.localScale = Vector3.one * 3f;
-            Destroy(fireball.GetComponent<Collider>());
-
-            if (_sharedMegaBlastMat == null)
+            // Fireball outer shell (transparent URP asset)
+            Material fireballMat = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.blastFireballMat : null;
+            if (fireballMat == null)
             {
-                Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
-                _sharedMegaBlastMat = new Material(s) { name = "Mat_C4_MegaBlastShared", color = new Color(1.0f, 0.4f, 0.05f, 1.0f) };
-                if (_sharedMegaBlastMat.HasProperty("_Surface"))
+                if (_sharedMegaBlastMat == null)
                 {
-                    _sharedMegaBlastMat.SetFloat("_Surface", 1f);
-                    _sharedMegaBlastMat.SetFloat("_Blend", 0f);
-                    _sharedMegaBlastMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                    _sharedMegaBlastMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                    _sharedMegaBlastMat.SetInt("_ZWrite", 0);
-                    _sharedMegaBlastMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    _sharedMegaBlastMat.renderQueue = 3000;
+                    Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
+                    _sharedMegaBlastMat = new Material(s) { name = "Mat_C4_MegaBlastShared", color = new Color(1.0f, 0.4f, 0.05f, 1.0f) };
+                    if (_sharedMegaBlastMat.HasProperty("_Surface"))
+                    {
+                        _sharedMegaBlastMat.SetFloat("_Surface", 1f);
+                        _sharedMegaBlastMat.SetFloat("_Blend", 0f);
+                        _sharedMegaBlastMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                        _sharedMegaBlastMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                        _sharedMegaBlastMat.SetInt("_ZWrite", 0);
+                        _sharedMegaBlastMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        _sharedMegaBlastMat.renderQueue = 3000;
+                    }
                 }
+                fireballMat = _sharedMegaBlastMat;
             }
             if (_megaBlastMpb == null) _megaBlastMpb = new MaterialPropertyBlock();
 
+            // Fireball outer flash shell (transparan lembut — volume utama dibentuk partikel api & asap agar organik ala CS2)
+            GameObject fireball = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            fireball.name = "C4_Fireball_Outer";
+            fireball.transform.SetParent(blastObj.transform, false);
+            fireball.transform.localScale = Vector3.one * 2.0f;
+            Destroy(fireball.GetComponent<Collider>());
             MeshRenderer fbRenderer = fireball.GetComponent<MeshRenderer>();
-            fbRenderer.sharedMaterial = _sharedMegaBlastMat;
-            Color baseBlastColor = new Color(1.0f, 0.4f, 0.05f, 1.0f);
+            fbRenderer.sharedMaterial = fireballMat;
+            fbRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Color baseBlastColor = new Color(2.4f, 0.75f, 0.12f, 0.48f);
             _megaBlastMpb.SetColor(BaseColorPropId, baseBlastColor);
             _megaBlastMpb.SetColor(ColorPropId, baseBlastColor);
             fbRenderer.SetPropertyBlock(_megaBlastMpb);
 
+            // Bright hot inner core
+            GameObject core = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            core.name = "C4_Fireball_Core";
+            core.transform.SetParent(blastObj.transform, false);
+            core.transform.localScale = Vector3.one * 1.4f;
+            Destroy(core.GetComponent<Collider>());
+            MeshRenderer coreRenderer = core.GetComponent<MeshRenderer>();
+            coreRenderer.sharedMaterial = fireballMat;
+            coreRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Color baseCoreColor = new Color(3.6f, 2.2f, 0.85f, 1.0f);
+            MaterialPropertyBlock coreMpb = new MaterialPropertyBlock();
+            coreMpb.SetColor(BaseColorPropId, baseCoreColor);
+            coreMpb.SetColor(ColorPropId, baseCoreColor);
+            coreRenderer.SetPropertyBlock(coreMpb);
+
+            // Massive expanding ground shockwave ring
+            Material shockMat = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.shockwaveMat : null;
+            GameObject ringObj = null;
+            MeshRenderer ringRenderer = null;
+            Color baseRingColor = new Color(2.6f, 1.3f, 0.55f, 0.92f);
+            if (shockMat != null)
+            {
+                ringObj = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                ringObj.name = "C4_ShockwaveRing";
+                ringObj.transform.SetParent(blastObj.transform, false);
+                ringObj.transform.localPosition = Vector3.up * 0.25f;
+                ringObj.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                ringObj.transform.localScale = Vector3.one * 2.5f;
+                Destroy(ringObj.GetComponent<Collider>());
+                ringRenderer = ringObj.GetComponent<MeshRenderer>();
+                ringRenderer.sharedMaterial = shockMat;
+                ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            // Turbulent flame plume, smoke & intense spark debris
+            Material smokeMat = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.smokeMat : null;
+            if (smokeMat != null)
+            {
+                ThrownGrenade.CreateBlastFireParticles(blastObj.transform, smokeMat, 28, 3.2f, 6.4f, 7.5f, 0.85f);
+                ThrownGrenade.CreateBlastSmokeParticles(blastObj.transform, smokeMat, 32, 3.8f, 7.4f, 4.0f, 0.55f, 4.2f);
+            }
+            Material sparkMat = RuntimeAssetCatalog.Current != null ? RuntimeAssetCatalog.Current.impactSparkMat : null;
+            if (sparkMat != null)
+            {
+                ThrownGrenade.CreateBlastSparkParticles(blastObj.transform, sparkMat, 42, 10f, 22f, 0.95f, 0.14f);
+            }
+
+            // Big charred C4 crater DecalProjector
+            int groundMask = LayerMask.GetMask("Default");
+            if (Physics.Raycast(pos + Vector3.up * 0.5f, Vector3.down, out RaycastHit groundHit, 4.0f, groundMask, QueryTriggerInteraction.Ignore))
+            {
+                ThrownGrenade.SpawnScorchDecal(groundHit.point, groundHit.normal, 7.5f, 35f);
+            }
+
             IEnumerator MegaBlastRoutine()
             {
                 float t = 0f;
-                float dur = 0.85f;
+                float dur = 0.95f;
                 MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+                MaterialPropertyBlock cMpb = new MaterialPropertyBlock();
+                MaterialPropertyBlock rMpb = new MaterialPropertyBlock();
+
                 while (t < dur)
                 {
                     t += Time.deltaTime;
-                    float p = t / dur;
-                    if (blastLight != null) blastLight.intensity = Mathf.Lerp(15f, 0f, p);
+                    float p = Mathf.Clamp01(t / dur);
+                    float ease = Mathf.Sqrt(p);
+
+                    if (blastLight != null) blastLight.intensity = Mathf.Lerp(22f, 0f, p * p);
                     if (fireball != null)
                     {
-                        fireball.transform.localScale = Vector3.Lerp(Vector3.one * 3f, Vector3.one * 14f, Mathf.Sqrt(p));
-                        Color c = baseBlastColor;
-                        c.a = Mathf.Lerp(1.0f, 0f, p);
+                        float fp = Mathf.Clamp01(p * 1.6f);
+                        fireball.transform.localScale = Vector3.Lerp(Vector3.one * 2.0f, Vector3.one * 11.5f, Mathf.Sqrt(fp));
+                        Color c = Color.Lerp(baseBlastColor, new Color(0.55f, 0.12f, 0.03f, 0f), fp);
+                        c.a = Mathf.Lerp(0.48f, 0f, fp * fp);
                         if (fbRenderer != null)
                         {
                             mpb.SetColor(BaseColorPropId, c);
@@ -493,9 +599,37 @@ namespace FPSFramework.Combat
                             fbRenderer.SetPropertyBlock(mpb);
                         }
                     }
+                    if (core != null)
+                    {
+                        float cp = Mathf.Clamp01(p * 1.8f);
+                        core.transform.localScale = Vector3.Lerp(Vector3.one * 1.4f, Vector3.one * 8.5f, Mathf.Sqrt(cp));
+                        Color cc = baseCoreColor;
+                        cc.a = Mathf.Lerp(1.0f, 0f, cp * cp);
+                        if (coreRenderer != null)
+                        {
+                            cMpb.SetColor(BaseColorPropId, cc);
+                            cMpb.SetColor(ColorPropId, cc);
+                            coreRenderer.SetPropertyBlock(cMpb);
+                        }
+                    }
+                    if (ringObj != null && ringRenderer != null)
+                    {
+                        ringObj.transform.localScale = Vector3.Lerp(Vector3.one * 2.5f, Vector3.one * 24f, ease);
+                        Color rc = baseRingColor;
+                        rc.a = Mathf.Lerp(0.92f, 0f, p);
+                        rMpb.SetColor(BaseColorPropId, rc);
+                        ringRenderer.SetPropertyBlock(rMpb);
+                    }
                     yield return null;
                 }
-                Destroy(blastObj);
+
+                if (blastLight != null) blastLight.enabled = false;
+                if (fireball != null) fireball.SetActive(false);
+                if (core != null) core.SetActive(false);
+                if (ringObj != null) ringObj.SetActive(false);
+
+                yield return new WaitForSeconds(smokeMat != null ? 3.2f : 0.05f);
+                if (blastObj != null) Destroy(blastObj);
             }
 
             StaticCoroutineRunner.StartStaticCoroutine(MegaBlastRoutine());
@@ -504,7 +638,9 @@ namespace FPSFramework.Combat
         private void OnDestroy()
         {
             ReleaseDefuseWeaponLock();
+            if (_activeOutlinedC4Count > 0) _activeOutlinedC4Count--;
             if (ActiveC4 == this) ActiveC4 = null;
+            RefreshOutlinePassState();
         }
 
         private static AudioClip GenerateProceduralBeepClip(float frequency, float duration)

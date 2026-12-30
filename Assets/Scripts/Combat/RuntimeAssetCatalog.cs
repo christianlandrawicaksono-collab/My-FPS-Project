@@ -107,6 +107,16 @@ namespace FPSFramework.Combat
         public Material woodBrightMat;
         public Material woodDarkMat;
 
+        [Header("VFX & URP Decal Materials")]
+        public Material bulletHoleDecalMat;
+        public Material scorchDecalMat;
+        public Material blastFireballMat;
+        public Material shockwaveMat;
+        public Material smokeMat;
+        public Material muzzleFlashMat;
+        public Material impactSparkMat;
+        public Material tracerMat;
+
         [Header("Rifle & Shared Combat SFX")]
         public AudioClip rifleShootSound;
         public AudioClip rifleReloadSound;
