@@ -23,7 +23,7 @@ namespace FPSFramework.EditorTools
             {
                 if (Application.isPlaying) return;
                 RuntimeAssetCatalog existing = AssetDatabase.LoadAssetAtPath<RuntimeAssetCatalog>(AssetPath);
-                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null || existing.mainAudioMixer == null || existing.sfxMixerGroup == null || existing.voiceMixerGroup == null || existing.uiMixerGroup == null || existing.bulletHoleDecalMat == null || existing.scorchDecalMat == null || existing.blastFireballMat == null || existing.muzzleFlashMat == null)
+                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null || existing.mainAudioMixer == null || existing.sfxMixerGroup == null || existing.voiceMixerGroup == null || existing.uiMixerGroup == null || existing.bulletHoleDecalMat == null || existing.scorchDecalMat == null || existing.blastFireballMat == null || existing.muzzleFlashMat == null || existing.botRifleMat == null)
                 {
                     BuildOrSyncCatalog();
                 }
@@ -89,6 +89,7 @@ namespace FPSFramework.EditorTools
             catalog.botAnimatorController = Load<RuntimeAnimatorController>("Assets/Models/Characters/Mixamo/Player_AnimatorController.controller");
             catalog.woodBrightMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_bright.mat");
             catalog.woodDarkMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_dark.mat");
+            catalog.botRifleMat = Load<Material>("Assets/Models/Characters/Mixamo/Materials/Mat_BotRifle.mat");
 
             // VFX & URP Decal Materials
             catalog.bulletHoleDecalMat = Load<Material>("Assets/Materials/VFX/Mat_BulletHole_Decal.mat");

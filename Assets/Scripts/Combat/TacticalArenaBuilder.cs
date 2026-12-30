@@ -999,14 +999,19 @@ namespace FPSFramework.Combat
                 visorObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedVisorMat;
             }
 
-            if (_sharedGunMat == null) _sharedGunMat = new Material(urpShader) { color = new Color(0.12f, 0.12f, 0.14f), name = "Mat_BotRifle" };
+            Material botRifleMat = cat != null ? cat.botRifleMat : null;
+            if (botRifleMat == null)
+            {
+                if (_sharedGunMat == null) _sharedGunMat = new Material(urpShader) { color = new Color(0.12f, 0.12f, 0.14f), name = "Mat_BotRifle" };
+                botRifleMat = _sharedGunMat;
+            }
 
             // 1. Inisialisasi ragdoll lebih dulu agar hanya mengikat 11 tulang Mixamo (bukan rig/target/senjata)
             HumanoidRagdollController ragdoll = botObj.AddComponent<HumanoidRagdollController>();
             ragdoll.InitializeRagdoll();
 
             // 2. Bangun hierarki senjata unit-scale + LeftHand_Grip_Target + Animation Rigging (IK & Aim)
-            BotAnimationRigController.BuildOrEnsureRig(botObj, _sharedGunMat);
+            BotAnimationRigController.BuildOrEnsureRig(botObj, botRifleMat);
 
             EnemyHumanoidAI ai = botObj.AddComponent<EnemyHumanoidAI>();
             ai.SetPatrolWaypoints(waypoints);

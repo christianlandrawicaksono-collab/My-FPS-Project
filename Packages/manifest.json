@@ -1,8 +1,17 @@
 {
   "dependencies": {
+    "com.coffee.softmask-for-ugui": "3.8.1",
+    "com.coffee.ui-effect": "5.15.2",
     "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#main",
     "com.cqf.outline": "https://github.com/CristianQiu/Unity-URP-Outline.git#f7e75b21e88dbcb384a4d44668a0c80adcc0e756",
     "com.cqf.urpvolumetricfog": "https://github.com/CristianQiu/Unity-URP-Volumetric-Light.git#354ebc5b6ed3c2c40dc9797c813b56d5da213c4e",
+    "com.cysharp.messagepipe": "2.1.0",
+    "com.cysharp.messagepipe.vcontainer": "2.1.0",
+    "com.cysharp.unitask": "2.5.12",
+    "com.cysharp.zstring": "2.6.0",
+    "com.inspiaaa.unityhfsm": "2.3.0",
+    "com.kyrylokuzyk.primetween": "1.5.3",
+    "com.tayx.graphy": "4.0.0",
     "com.unity.ai.navigation": "2.0.14",
     "com.unity.animation.rigging": "6.6.0",
     "com.unity.collab-proxy": "2.13.6",
@@ -16,6 +25,8 @@
     "com.unity.timeline": "6.6.0",
     "com.unity.ugui": "2.6.0",
     "com.unity.visualscripting": "1.9.12",
+    "com.yasirkula.ingamedebugconsole": "1.9.1",
+    "jp.hadashikick.vcontainer": "1.20.0",
     "com.unity.modules.accessibility": "1.0.0",
     "com.unity.modules.adaptiveperformance": "1.0.0",
     "com.unity.modules.ai": "1.0.0",
@@ -52,5 +63,26 @@
     "com.unity.modules.video": "1.0.0",
     "com.unity.modules.wind": "1.0.0",
     "com.unity.modules.xr": "1.0.0"
-  }
+  },
+  "scopedRegistries": [
+    {
+      "name": "npm",
+      "url": "https://registry.npmjs.org/",
+      "scopes": [
+        "com.kyrylokuzyk"
+      ]
+    },
+    {
+      "name": "OpenUPM",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.cysharp",
+        "jp.hadashikick",
+        "com.inspiaaa",
+        "com.coffee",
+        "com.tayx",
+        "com.yasirkula"
+      ]
+    }
+  ]
 }

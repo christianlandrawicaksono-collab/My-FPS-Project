@@ -106,6 +106,7 @@ namespace FPSFramework.Combat
         public RuntimeAnimatorController botAnimatorController;
         public Material woodBrightMat;
         public Material woodDarkMat;
+        public Material botRifleMat;
 
         [Header("VFX & URP Decal Materials")]
         public Material bulletHoleDecalMat;
