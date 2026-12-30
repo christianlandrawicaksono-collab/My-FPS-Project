@@ -20,6 +20,7 @@ namespace FPSFramework.Combat
     public class TacticalArenaBuilder : MonoBehaviour
     {
         public const string ArenaRootName = "Inferno_Stylized_Arena";
+        public const string ProBuilderMarkerName = "ProBuilder_Arena_Baked";
 
         [Header("Pengaturan Palet Warna Tuscan/Inferno")]
         [SerializeField] private Color wallStuccoColor = new Color(0.84f, 0.78f, 0.66f);     // Warm Italian Stucco / Plaster
@@ -136,6 +137,18 @@ namespace FPSFramework.Combat
             CleanupOldMapRoots();
 
             GameObject existingMap = GameObject.Find(ArenaRootName);
+            if (existingMap != null && existingMap.transform.Find(ProBuilderMarkerName) != null)
+            {
+                // Jangan pernah menimpa geometri ProBuilder hasil edit manual di Training.unity.
+                GameObject playerObjPB = GameObject.Find("Player_Capsule");
+                if (playerObjPB != null && (playerObjPB.transform.position.z < 50f || Mathf.Abs(playerObjPB.transform.position.x) > 15f))
+                {
+                    RepositionPlayerStatic(playerObjPB);
+                }
+                EnsureEnemyBotsExist();
+                return;
+            }
+
             if (existingMap == null || existingMap.transform.Find("Inferno_Fountain_SiteB") == null || existingMap.transform.Find("PlantZone_A_FloorPlate") == null)
             {
 #if UNITY_EDITOR
@@ -159,6 +172,18 @@ namespace FPSFramework.Combat
 
         public static void ForceRebuildArena()
         {
+#if UNITY_EDITOR
+            GameObject lockedMap = GameObject.Find(ArenaRootName);
+            if (!Application.isPlaying && lockedMap != null && lockedMap.transform.Find(ProBuilderMarkerName) != null)
+            {
+                bool confirmed = UnityEditor.EditorUtility.DisplayDialog(
+                    "ProBuilder Arena Terdeteksi",
+                    "Inferno_Stylized_Arena saat ini sudah menggunakan geometri ProBuilder hasil Fase 4.3.\n\nRebuild ulang akan menimpa seluruh perubahan ProBuilder. Tetap lanjutkan?",
+                    "Timpa",
+                    "Batal");
+                if (!confirmed) return;
+            }
+#endif
             CleanupOldMapRoots();
 
             GameObject existingMap = GameObject.Find(ArenaRootName);
@@ -339,10 +364,10 @@ namespace FPSFramework.Combat
             SpawnPrefab(mapRoot.transform, "BSite_Fountain_Platform", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Platform.prefab", new Vector3(-23.5f, 0f, 57.0f), Quaternion.identity, new Vector3(3.2f, 0.3f, 3.2f), stoneMat);
 
             // RUINS & CHURCH COLONNADE (Pilar batu kuno di sisi Utara dan Timur Site B)
-            SpawnPrefab(mapRoot.transform, "BSite_Pillar_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-26f, 0f, 62f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "BSite_Pillar_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/PillarDeco.prefab", new Vector3(-21f, 0f, 62f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "BSite_Pillar_3", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-16f, 0f, 62f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "BSite_StoneRail_Ruins", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(-18.5f, 0f, 62f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "BSite_Pillar_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-26f, 0f, 62f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "BSite_Pillar_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-21f, 0f, 62f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "BSite_Pillar_3", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(-16f, 0f, 62f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "BSite_StoneRail_Ruins", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(-18.5f, 0f, 62f), Quaternion.Euler(0f, 90f, 0f), new Vector3(1.0f, 1.0f, 1.45f), stoneMat);
 
             // Rumah Pedesaan di sudut barat Bombsite B (Gereja / Ruins Facade)
             SpawnPrefab(mapRoot.transform, "BSite_Church_House", "Assets/Models/Environment/Village/Prefabs/House_3.prefab", new Vector3(-27f, 0f, 44f), Quaternion.Euler(0f, 90f, 0f), Vector3.one * 1.25f, stuccoMat);
@@ -499,11 +524,11 @@ namespace FPSFramework.Combat
             SpawnPrefab(mapRoot.transform, "LongA_Lantern", "Assets/Models/Environment/Village/Prefabs/Lantern.prefab", new Vector3(25f, 0f, 28f), Quaternion.identity, Vector3.one * 1.3f);
 
             // GRAVEYARD COLONNADE (Barisan pilar batu di sepanjang dinding utara/timur Site A)
-            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(16f, 0f, 65f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/PillarDeco.prefab", new Vector3(21f, 0f, 65f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_3", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(26f, 0f, 65f), Quaternion.identity, Vector3.one * 1.4f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Rail_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(18.5f, 0f, 65f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
-            SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Rail_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(23.5f, 0f, 65f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(16f, 0f, 65f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(21f, 0f, 65f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "SiteA_Pillar_3", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Pillar.prefab", new Vector3(26f, 0f, 65f), Quaternion.identity, Vector3.one * 1.1f, stoneMat);
+            SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Rail_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(18.5f, 0f, 65f), Quaternion.Euler(0f, 90f, 0f), new Vector3(1.0f, 1.0f, 1.45f), stoneMat);
+            SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Rail_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Rail.prefab", new Vector3(23.5f, 0f, 65f), Quaternion.Euler(0f, 90f, 0f), new Vector3(1.0f, 1.0f, 1.45f), stoneMat);
             SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Vase_1", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Vase.prefab", new Vector3(16f, 2.2f, 65f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
             SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Vase_2", "Assets/Models/Environment/TrimSheet/TrimSheet_Prefabs/Vase.prefab", new Vector3(26f, 2.2f, 65f), Quaternion.identity, Vector3.one * 1.3f, stoneMat);
             SpawnPrefab(mapRoot.transform, "SiteA_Graveyard_Bench", "Assets/Models/Environment/Village/Prefabs/Bench.prefab", new Vector3(25f, 0f, 62f), Quaternion.identity, Vector3.one * 1.2f);
@@ -605,7 +630,9 @@ namespace FPSFramework.Combat
                 instance.name = objName;
                 instance.transform.localPosition = localPos;
                 instance.transform.localRotation = Quaternion.identity;
-                instance.transform.localScale = localScale;
+                // Pertahankan skala bawaan FBX (WoodCrates diekspor dengan skala cm = 100x)
+                Vector3 baseScale = fbx.transform.localScale;
+                instance.transform.localScale = baseScale.x > 10f ? Vector3.Scale(baseScale, localScale) : localScale;
 
                 Renderer rend = instance.GetComponentInChildren<Renderer>();
                 if (rend != null && mat != null) rend.sharedMaterial = mat;
