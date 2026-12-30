@@ -68,7 +68,7 @@ namespace FPSFramework.Combat
 
         // Audio & State
         private AudioSource _audioSource;
-        private AudioClip _radioClickClip;
+        private static AudioClip _sharedRadioClickClip;
         private readonly Queue<AudioClip> _voiceQueue = new Queue<AudioClip>();
         private Coroutine _queueRoutine;
         private bool _tenSecondsTriggered = false;
@@ -94,7 +94,7 @@ namespace FPSFramework.Combat
             _audioSource.spatialBlend = 0f; // 2D Full Stereo Audio
             _audioSource.priority = 0;      // Prioritas Tertinggi di Sound Engine
 
-            _radioClickClip = GenerateRadioClick();
+            if (_sharedRadioClickClip == null) _sharedRadioClickClip = GenerateRadioClick();
             LoadAudioClips();
         }
 
@@ -367,10 +367,10 @@ namespace FPSFramework.Combat
                 if (clip != null && _audioSource != null)
                 {
                     // 1. Radio Chirp / Click Awal Transmisi
-                    if (_radioClickClip != null)
+                    if (_sharedRadioClickClip != null)
                     {
                         _audioSource.pitch = Random.Range(0.96f, 1.04f);
-                        _audioSource.PlayOneShot(_radioClickClip, 0.4f);
+                        _audioSource.PlayOneShot(_sharedRadioClickClip, 0.4f);
                         yield return new WaitForSeconds(0.04f);
                     }
 
@@ -382,10 +382,10 @@ namespace FPSFramework.Combat
                     yield return new WaitForSeconds(clip.length + 0.08f);
 
                     // 3. Radio Chirp / Click Akhir Transmisi
-                    if (_radioClickClip != null)
+                    if (_sharedRadioClickClip != null)
                     {
                         _audioSource.pitch = Random.Range(0.92f, 0.98f);
-                        _audioSource.PlayOneShot(_radioClickClip, 0.35f);
+                        _audioSource.PlayOneShot(_sharedRadioClickClip, 0.35f);
                         yield return new WaitForSeconds(0.12f);
                     }
                 }

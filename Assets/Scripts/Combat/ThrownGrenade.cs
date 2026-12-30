@@ -29,14 +29,23 @@ namespace FPSFramework.Combat
         private bool _hasExploded = false;
         private static AudioClip _procExplosionClip;
         private static PhysicsMaterial _cachedBounceMat;
+        private static Material _sharedGlowMat;
+        private static Material _sharedScorchMat;
+        private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorPropId = Shader.PropertyToID("_Color");
         private static readonly List<ThrownGrenade> _activeGrenades = new List<ThrownGrenade>();
         private static readonly List<GameObject> _activeScorchDecals = new List<GameObject>();
+        private static readonly Queue<GameObject> _freeScorchDecals = new Queue<GameObject>();
+        private static readonly Dictionary<GameObject, int> _scorchGenerations = new Dictionary<GameObject, int>();
+        private const int MaxScorchDecals = 12;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticRegistries()
         {
             _activeGrenades.Clear();
             _activeScorchDecals.Clear();
+            _freeScorchDecals.Clear();
+            _scorchGenerations.Clear();
         }
 
         public static void ClearAllActiveGrenadesAndDecals()
@@ -58,8 +67,15 @@ namespace FPSFramework.Combat
                 GameObject decal = _activeScorchDecals[i];
                 if (decal != null)
                 {
-                    if (Application.isPlaying) Destroy(decal);
-                    else DestroyImmediate(decal);
+                    if (Application.isPlaying)
+                    {
+                        decal.SetActive(false);
+                        _freeScorchDecals.Enqueue(decal);
+                    }
+                    else
+                    {
+                        DestroyImmediate(decal);
+                    }
                 }
             }
             _activeScorchDecals.Clear();
@@ -248,34 +264,38 @@ namespace FPSFramework.Combat
             flashSphere.transform.localScale = Vector3.one * 1.2f;
             Destroy(flashSphere.GetComponent<Collider>());
 
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
-            Material glowMat = new Material(s);
-            glowMat.color = new Color(1.0f, 0.5f, 0.1f, 1.0f);
-            ConfigureTransparentMaterial(glowMat);
-            flashSphere.GetComponent<MeshRenderer>().sharedMaterial = glowMat;
+            if (_sharedGlowMat == null)
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
+                _sharedGlowMat = new Material(s) { name = "Mat_GrenadeGlowShared", color = new Color(1.0f, 0.5f, 0.1f, 1.0f) };
+                ConfigureTransparentMaterial(_sharedGlowMat);
+            }
+            MeshRenderer flashRenderer = flashSphere.GetComponent<MeshRenderer>();
+            flashRenderer.sharedMaterial = _sharedGlowMat;
+            Color baseGlowColor = new Color(1.0f, 0.5f, 0.1f, 1.0f);
+            MaterialPropertyBlock mpb = new MaterialPropertyBlock();
+            mpb.SetColor(BaseColorPropId, baseGlowColor);
+            mpb.SetColor(ColorPropId, baseGlowColor);
+            flashRenderer.SetPropertyBlock(mpb);
 
-            // Bekas hangus (Scorch Decal) hanya pada permukaan lingkungan valid (abaikan trigger & entitas karakter)
+            // Bekas hangus (Scorch Decal) pooled hanya pada permukaan lingkungan valid (abaikan trigger & entitas karakter)
             int groundMask = LayerMask.GetMask("Default");
             if (Physics.Raycast(pos, Vector3.down, out RaycastHit groundHit, 3.0f, groundMask, QueryTriggerInteraction.Ignore) &&
                 groundHit.collider.GetComponentInParent<PlayerHealth>() == null &&
                 groundHit.collider.GetComponentInParent<EnemyHumanoidAI>() == null)
             {
-                GameObject scorch = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                scorch.name = "Grenade_Scorch_Decal";
-                scorch.transform.position = groundHit.point + groundHit.normal * 0.02f;
-                scorch.transform.rotation = Quaternion.LookRotation(groundHit.normal);
+                GameObject scorch = AcquireScorchDecal();
+                int gen = _scorchGenerations.TryGetValue(scorch, out int prevGen) ? prevGen + 1 : 1;
+                _scorchGenerations[scorch] = gen;
+                scorch.transform.SetPositionAndRotation(groundHit.point + groundHit.normal * 0.02f, Quaternion.LookRotation(groundHit.normal));
                 scorch.transform.localScale = Vector3.one * 3.2f;
-                Destroy(scorch.GetComponent<Collider>());
-
-                Material scorchMat = new Material(s);
-                scorchMat.color = new Color(0.08f, 0.08f, 0.08f, 0.85f);
-                ConfigureTransparentMaterial(scorchMat);
-                scorch.GetComponent<MeshRenderer>().sharedMaterial = scorchMat;
+                scorch.SetActive(true);
                 _activeScorchDecals.Add(scorch);
-                Destroy(scorch, 25f);
+
+                StaticCoroutineRunner.StartStaticCoroutine(ReturnScorchAfterDelay(scorch, 25f, gen));
             }
 
-            // Animasi membesar dan redup dalam coroutine terpisah
+            // Animasi membesar dan redup dalam coroutine terpisah (MaterialPropertyBlock — zero material alloc)
             IEnumerator FadeRoutine()
             {
                 float t = 0f;
@@ -296,19 +316,66 @@ namespace FPSFramework.Combat
                     if (flashSphere != null)
                     {
                         flashSphere.transform.localScale = Vector3.Lerp(initialScale, targetScale, Mathf.Sqrt(progress));
-                        Color c = glowMat.color;
-                        c.a = Mathf.Lerp(1.0f, 0f, progress);
-                        glowMat.color = c;
+                        if (flashRenderer != null)
+                        {
+                            Color c = baseGlowColor;
+                            c.a = Mathf.Lerp(1.0f, 0f, progress);
+                            mpb.SetColor(BaseColorPropId, c);
+                            mpb.SetColor(ColorPropId, c);
+                            flashRenderer.SetPropertyBlock(mpb);
+                        }
                     }
 
                     yield return null;
                 }
 
-                Destroy(glowMat);
                 Destroy(vfxObj);
             }
 
             StaticCoroutineRunner.StartStaticCoroutine(FadeRoutine());
+        }
+
+        private static GameObject AcquireScorchDecal()
+        {
+            while (_freeScorchDecals.Count > 0)
+            {
+                GameObject pooled = _freeScorchDecals.Dequeue();
+                if (pooled != null) return pooled;
+            }
+
+            if (_activeScorchDecals.Count >= MaxScorchDecals)
+            {
+                GameObject oldest = _activeScorchDecals[0];
+                _activeScorchDecals.RemoveAt(0);
+                if (oldest != null) return oldest;
+            }
+
+            if (_sharedScorchMat == null)
+            {
+                Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
+                _sharedScorchMat = new Material(s) { name = "Mat_GrenadeScorchShared", color = new Color(0.08f, 0.08f, 0.08f, 0.85f) };
+                ConfigureTransparentMaterial(_sharedScorchMat);
+            }
+
+            GameObject scorch = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            scorch.name = "Grenade_Scorch_Decal";
+            Collider col = scorch.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            MeshRenderer mr = scorch.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = _sharedScorchMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return scorch;
+        }
+
+        private static IEnumerator ReturnScorchAfterDelay(GameObject scorch, float delay, int expectedGen)
+        {
+            yield return new WaitForSeconds(delay);
+            if (scorch != null && _scorchGenerations.TryGetValue(scorch, out int currentGen) && currentGen == expectedGen &&
+                scorch.activeSelf && _activeScorchDecals.Remove(scorch))
+            {
+                scorch.SetActive(false);
+                _freeScorchDecals.Enqueue(scorch);
+            }
         }
 
         private static void ConfigureTransparentMaterial(Material mat)

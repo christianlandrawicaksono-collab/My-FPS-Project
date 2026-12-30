@@ -37,6 +37,33 @@ namespace FPSFramework.Combat
         private static Shader _cachedUrpShader;
         private static Material _woodBrightMat;
         private static Material _woodDarkMat;
+        private static Material _sharedBotMat;
+        private static Material _sharedVisorMat;
+        private static Material _sharedGunMat;
+        private static Material _sharedMissingMatFallback;
+        private static readonly Dictionary<Color32, Material> _sharedColorMatCache = new Dictionary<Color32, Material>();
+        private static readonly Dictionary<Material, Material> _sharedConvertedMatCache = new Dictionary<Material, Material>();
+
+        private static Shader GetUrpShader()
+        {
+            if (_cachedUrpShader == null)
+            {
+                _cachedUrpShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            }
+            return _cachedUrpShader;
+        }
+
+        private static Material GetOrCreateColorMat(string matName, Color color)
+        {
+            Color32 key = color;
+            if (_sharedColorMatCache.TryGetValue(key, out Material cached) && cached != null)
+            {
+                return cached;
+            }
+            Material mat = new Material(GetUrpShader()) { color = color, name = matName };
+            _sharedColorMatCache[key] = mat;
+            return mat;
+        }
 
         private void Start()
         {
@@ -202,21 +229,21 @@ namespace FPSFramework.Combat
                 _woodBrightMat = cat.woodBrightMat;
                 _woodDarkMat = cat.woodDarkMat;
             }
-            if (_woodBrightMat == null) _woodBrightMat = new Material(urpShader) { color = woodCrateColor, name = "Mat_WoodBrightFallback" };
-            if (_woodDarkMat == null) _woodDarkMat = new Material(urpShader) { color = woodCrateColor * 0.7f, name = "Mat_WoodDarkFallback" };
+            if (_woodBrightMat == null) _woodBrightMat = GetOrCreateColorMat("Mat_WoodBrightFallback", woodCrateColor);
+            if (_woodDarkMat == null) _woodDarkMat = GetOrCreateColorMat("Mat_WoodDarkFallback", woodCrateColor * 0.7f);
 
-            Material stuccoMat = new Material(urpShader) { color = wallStuccoColor, name = "Mat_ItalianStucco" };
-            Material brickMat = new Material(urpShader) { color = wallBrickColor, name = "Mat_TerracottaBrick" };
-            Material groundMat = new Material(urpShader) { color = groundStoneColor, name = "Mat_CobblestoneGround" };
-            Material stoneMat = new Material(urpShader) { color = stoneTrimColor, name = "Mat_LimestoneTrim" };
-            Material roofMat = new Material(urpShader) { color = terracottaRoofColor, name = "Mat_TerracottaRoof" };
-            Material ironMat = new Material(urpShader) { color = wroughtIronColor, name = "Mat_WroughtIron" };
-            Material interiorMat = new Material(urpShader) { color = interiorTileColor, name = "Mat_InteriorStone" };
-            Material plantHazardMat = new Material(urpShader) { color = new Color(0.92f, 0.72f, 0.12f, 0.95f), name = "Mat_PlantHazard" };
-            Material accentCyanMat = new Material(urpShader) { color = new Color(0.0f, 0.75f, 0.85f), name = "Mat_TechCore" };
-            Material barrelDarkMat = new Material(urpShader) { color = new Color(0.22f, 0.20f, 0.18f), name = "Mat_BarrelDark" };
-            Material barrelRedMat = new Material(urpShader) { color = new Color(0.70f, 0.22f, 0.20f), name = "Mat_BarrelRed" };
-            Material bollardYellowMat = new Material(urpShader) { color = new Color(0.88f, 0.70f, 0.15f), name = "Mat_BollardYellow" };
+            Material stuccoMat = GetOrCreateColorMat("Mat_ItalianStucco", wallStuccoColor);
+            Material brickMat = GetOrCreateColorMat("Mat_TerracottaBrick", wallBrickColor);
+            Material groundMat = GetOrCreateColorMat("Mat_CobblestoneGround", groundStoneColor);
+            Material stoneMat = GetOrCreateColorMat("Mat_LimestoneTrim", stoneTrimColor);
+            Material roofMat = GetOrCreateColorMat("Mat_TerracottaRoof", terracottaRoofColor);
+            Material ironMat = GetOrCreateColorMat("Mat_WroughtIron", wroughtIronColor);
+            Material interiorMat = GetOrCreateColorMat("Mat_InteriorStone", interiorTileColor);
+            Material plantHazardMat = GetOrCreateColorMat("Mat_PlantHazard", new Color(0.92f, 0.72f, 0.12f, 0.95f));
+            Material accentCyanMat = GetOrCreateColorMat("Mat_TechCore", new Color(0.0f, 0.75f, 0.85f));
+            Material barrelDarkMat = GetOrCreateColorMat("Mat_BarrelDark", new Color(0.22f, 0.20f, 0.18f));
+            Material barrelRedMat = GetOrCreateColorMat("Mat_BarrelRed", new Color(0.70f, 0.22f, 0.20f));
+            Material bollardYellowMat = GetOrCreateColorMat("Mat_BollardYellow", new Color(0.88f, 0.70f, 0.15f));
 
             // ==========================================
             // 0. LANTAI DASAR DAN DINDING PERIMETER DESA INFERNO
@@ -554,8 +581,7 @@ namespace FPSFramework.Combat
 #endif
             if (instance == null)
             {
-                Shader s = _cachedUrpShader != null ? _cachedUrpShader : Shader.Find("Universal Render Pipeline/Lit");
-                Material mat = fallbackMat != null ? fallbackMat : new Material(s) { color = wallStuccoColor };
+                Material mat = fallbackMat != null ? fallbackMat : GetOrCreateColorMat("Mat_ItalianStucco", wallStuccoColor);
                 instance = CreateBlock(parent, objName + "_Fallback", localPos, localScale, mat);
                 instance.transform.localRotation = localRot;
             }
@@ -633,11 +659,7 @@ namespace FPSFramework.Combat
         public static void FixRenderers(GameObject obj)
         {
             if (obj == null) return;
-            if (_cachedUrpShader == null)
-            {
-                _cachedUrpShader = Shader.Find("Universal Render Pipeline/Lit");
-                if (_cachedUrpShader == null) _cachedUrpShader = Shader.Find("Standard");
-            }
+            Shader urpShader = GetUrpShader();
 
             Renderer[] rends = obj.GetComponentsInChildren<Renderer>(true);
             foreach (var r in rends)
@@ -657,47 +679,45 @@ namespace FPSFramework.Combat
                 bool changed = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
-                    if (mats[i] == null)
+                    Material m = mats[i];
+                    if (m == null)
                     {
-                        mats[i] = new Material(_cachedUrpShader) { color = new Color(0.35f, 0.38f, 0.35f) };
+                        if (_sharedMissingMatFallback == null)
+                        {
+                            _sharedMissingMatFallback = new Material(urpShader) { name = "Mat_MissingFallbackShared", color = new Color(0.35f, 0.38f, 0.35f) };
+                        }
+                        mats[i] = _sharedMissingMatFallback;
                         changed = true;
                         continue;
                     }
 
-                    if (mats[i].shader != null && (!mats[i].shader.name.StartsWith("Universal Render Pipeline") || mats[i].shader.name.Contains("Error")))
+                    bool needsUrpClone = m.shader != null && (!m.shader.name.StartsWith("Universal Render Pipeline") || m.shader.name.Contains("Error"));
+                    if (needsUrpClone)
                     {
-                        Material newMat = new Material(_cachedUrpShader);
-                        if (mats[i].HasProperty("_BaseMap") && mats[i].GetTexture("_BaseMap") != null)
-                            newMat.SetTexture("_BaseMap", mats[i].GetTexture("_BaseMap"));
-                        else if (mats[i].HasProperty("_MainTex") && mats[i].GetTexture("_MainTex") != null)
-                            newMat.SetTexture("_BaseMap", mats[i].GetTexture("_MainTex"));
+                        if (!_sharedConvertedMatCache.TryGetValue(m, out Material cached) || cached == null)
+                        {
+                            cached = new Material(urpShader) { name = m.name + "_URPCached" };
+                            if (m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") != null)
+                                cached.SetTexture("_BaseMap", m.GetTexture("_BaseMap"));
+                            else if (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null)
+                                cached.SetTexture("_BaseMap", m.GetTexture("_MainTex"));
 
-                        if (mats[i].HasProperty("_BumpMap") && mats[i].GetTexture("_BumpMap") != null)
-                            newMat.SetTexture("_BumpMap", mats[i].GetTexture("_BumpMap"));
+                            if (m.HasProperty("_BumpMap") && m.GetTexture("_BumpMap") != null)
+                                cached.SetTexture("_BumpMap", m.GetTexture("_BumpMap"));
 
-                        Color col = Color.white;
-                        if (mats[i].HasProperty("_BaseColor")) col = mats[i].GetColor("_BaseColor");
-                        else if (mats[i].HasProperty("_Color")) col = mats[i].GetColor("_Color");
-                        col.a = 1.0f; // Jamin selalu solid opaque, tidak tembus pandang
-                        newMat.SetColor("_BaseColor", col);
-
-                        newMat.SetFloat("_Surface", 0f); // Opaque
-                        newMat.renderQueue = 2000;
-
-                        mats[i] = newMat;
+                            Color col = Color.white;
+                            if (m.HasProperty("_BaseColor")) col = m.GetColor("_BaseColor");
+                            else if (m.HasProperty("_Color")) col = m.GetColor("_Color");
+                            col.a = 1.0f;
+                            cached.SetColor("_BaseColor", col);
+                            cached.SetFloat("_Surface", 0f);
+                            cached.renderQueue = 2000;
+                            _sharedConvertedMatCache[m] = cached;
+                        }
+                        mats[i] = cached;
                         changed = true;
                     }
-                    else if (mats[i].shader != null && mats[i].HasProperty("_BaseColor"))
-                    {
-                        Color c = mats[i].GetColor("_BaseColor");
-                        if (c.a < 0.95f)
-                        {
-                            c.a = 1.0f;
-                            mats[i].SetColor("_BaseColor", c);
-                            if (mats[i].HasProperty("_Surface")) mats[i].SetFloat("_Surface", 0f);
-                            changed = true;
-                        }
-                    }
+                    // Tidak memutasi aset .mat URP shared secara langsung saat runtime
                 }
                 if (changed) r.sharedMaterials = mats;
             }
@@ -938,8 +958,8 @@ namespace FPSFramework.Combat
                 meshObj.transform.localPosition = new Vector3(0f, 0.9f, 0f);
                 SafeDestroy(meshObj.GetComponent<Collider>());
 
-                Material botMat = new Material(urpShader) { color = new Color(0.25f, 0.32f, 0.22f), name = "Mat_BotArmor" };
-                meshObj.GetComponent<MeshRenderer>().sharedMaterial = botMat;
+                if (_sharedBotMat == null) _sharedBotMat = new Material(urpShader) { color = new Color(0.25f, 0.32f, 0.22f), name = "Mat_BotArmor" };
+                meshObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedBotMat;
 
                 GameObject visorObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 visorObj.name = "Visor";
@@ -948,8 +968,8 @@ namespace FPSFramework.Combat
                 visorObj.transform.localScale = new Vector3(0.5f, 0.15f, 0.2f);
                 SafeDestroy(visorObj.GetComponent<Collider>());
 
-                Material visorMat = new Material(urpShader) { color = new Color(0.95f, 0.2f, 0.2f), name = "Mat_BotVisor" };
-                visorObj.GetComponent<MeshRenderer>().sharedMaterial = visorMat;
+                if (_sharedVisorMat == null) _sharedVisorMat = new Material(urpShader) { color = new Color(0.95f, 0.2f, 0.2f), name = "Mat_BotVisor" };
+                visorObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedVisorMat;
             }
 
             // Tempel senjata ke tulang RightHand agar tidak mengambang saat animasi & ragdoll mati
@@ -970,8 +990,8 @@ namespace FPSFramework.Combat
             gunObj.transform.localScale = new Vector3(0.1f, 0.15f, 0.7f);
             SafeDestroy(gunObj.GetComponent<Collider>());
 
-            Material gunMat = new Material(urpShader) { color = new Color(0.12f, 0.12f, 0.14f), name = "Mat_BotRifle" };
-            gunObj.GetComponent<MeshRenderer>().sharedMaterial = gunMat;
+            if (_sharedGunMat == null) _sharedGunMat = new Material(urpShader) { color = new Color(0.12f, 0.12f, 0.14f), name = "Mat_BotRifle" };
+            gunObj.GetComponent<MeshRenderer>().sharedMaterial = _sharedGunMat;
 
             HumanoidRagdollController ragdoll = botObj.AddComponent<HumanoidRagdollController>();
             ragdoll.InitializeRagdoll();
@@ -1088,9 +1108,8 @@ namespace FPSFramework.Combat
             signRoot.transform.SetParent(parent, false);
             signRoot.transform.localPosition = pos;
 
-            Shader urpShader = _cachedUrpShader != null ? _cachedUrpShader : (Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard"));
-            Material boardMat = new Material(urpShader) { color = new Color(0.12f, 0.14f, 0.16f) };
-            Material glowMat = new Material(urpShader) { color = glowColor };
+            Material boardMat = GetOrCreateColorMat("Mat_ZoneSignBoard", new Color(0.12f, 0.14f, 0.16f));
+            Material glowMat = GetOrCreateColorMat("Mat_ZoneSignGlow_" + letter, glowColor);
 
             CreateBlock(signRoot.transform, "Backboard", Vector3.zero, new Vector3(1.8f, 1.2f, 0.12f), boardMat);
             CreateBlock(signRoot.transform, "Border_Top", new Vector3(0f, 0.55f, 0.07f), new Vector3(1.7f, 0.08f, 0.08f), glowMat);

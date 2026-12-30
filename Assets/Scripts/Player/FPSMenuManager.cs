@@ -119,13 +119,13 @@ namespace FPSFramework.UI
         private float _tempSFXVol = 1.0f;
         private int _tempCrosshairColorIdx = 0;
 
-        // Audio & Visual Assets
+        // Audio & Visual Assets (audio clips cached static across reloads; _pixelTex destroyed in OnDestroy)
         private AudioSource _audioSource;
-        private AudioClip _hoverClip;
-        private AudioClip _clickClip;
-        private AudioClip _startChimeClip;
-        private AudioClip _pauseClip;
-        private AudioClip _whooshClip;
+        private static AudioClip _hoverClip;
+        private static AudioClip _clickClip;
+        private static AudioClip _startChimeClip;
+        private static AudioClip _pauseClip;
+        private static AudioClip _whooshClip;
         private Texture2D _pixelTex;
 
         // UI Styles
@@ -156,11 +156,11 @@ namespace FPSFramework.UI
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f;
 
-            _hoverClip = GenerateTone(850f, 0.025f, 0.25f);
-            _clickClip = GenerateTone(1250f, 0.045f, 0.5f);
-            _pauseClip = GenerateTwoTone(500f, 750f, 0.08f, 0.5f);
-            _startChimeClip = GenerateMajorChord(0.5f);
-            _whooshClip = GenerateWhooshSound(1.2f);
+            if (_hoverClip == null) _hoverClip = GenerateTone(850f, 0.025f, 0.25f);
+            if (_clickClip == null) _clickClip = GenerateTone(1250f, 0.045f, 0.5f);
+            if (_pauseClip == null) _pauseClip = GenerateTwoTone(500f, 750f, 0.08f, 0.5f);
+            if (_startChimeClip == null) _startChimeClip = GenerateMajorChord(0.5f);
+            if (_whooshClip == null) _whooshClip = GenerateWhooshSound(1.2f);
 
             // Inisialisasi Tekstur Pixel
             _pixelTex = new Texture2D(1, 1);
@@ -172,6 +172,16 @@ namespace FPSFramework.UI
 
             CurrentState = initialState;
             _previousState = CurrentState;
+        }
+
+        private void OnDestroy()
+        {
+            if (_instance == this) _instance = null;
+            if (_pixelTex != null)
+            {
+                Destroy(_pixelTex);
+                _pixelTex = null;
+            }
         }
 
         private void Start()
@@ -1374,7 +1384,7 @@ namespace FPSFramework.UI
             }
         }
 
-        private AudioClip GenerateTone(float frequency, float duration, float amplitude)
+        private static AudioClip GenerateTone(float frequency, float duration, float amplitude)
         {
             int sampleRate = 44100;
             int totalSamples = Mathf.CeilToInt(sampleRate * duration);
@@ -1392,7 +1402,7 @@ namespace FPSFramework.UI
             return clip;
         }
 
-        private AudioClip GenerateTwoTone(float freq1, float freq2, float duration, float amplitude)
+        private static AudioClip GenerateTwoTone(float freq1, float freq2, float duration, float amplitude)
         {
             int sampleRate = 44100;
             int totalSamples = Mathf.CeilToInt(sampleRate * duration);
@@ -1412,7 +1422,7 @@ namespace FPSFramework.UI
             return clip;
         }
 
-        private AudioClip GenerateMajorChord(float duration)
+        private static AudioClip GenerateMajorChord(float duration)
         {
             int sampleRate = 44100;
             int totalSamples = Mathf.CeilToInt(sampleRate * duration);
@@ -1592,18 +1602,20 @@ namespace FPSFramework.UI
             _labelStyle.alignment = TextAnchor.MiddleLeft;
         }
 
-        private AudioClip GenerateWhooshSound(float duration)
+        private static AudioClip GenerateWhooshSound(float duration)
         {
             int sampleRate = 44100;
             int totalSamples = Mathf.CeilToInt(sampleRate * duration);
             float[] samples = new float[totalSamples];
+            float invSampleRate = 1f / sampleRate;
+            float phase = 0f;
 
             for (int i = 0; i < totalSamples; i++)
             {
                 float t = (float)i / totalSamples;
                 float env = Mathf.Sin(t * Mathf.PI);
                 float freq = 120f + Mathf.Sin(t * Mathf.PI) * 200f;
-                float phase = 2f * Mathf.PI * freq * ((float)i / sampleRate);
+                phase += 2f * Mathf.PI * freq * invSampleRate;
                 float noise = (UnityEngine.Random.value * 2f - 1f) * 0.35f;
                 samples[i] = (Mathf.Sin(phase) * 0.65f + noise) * env * 0.6f;
             }

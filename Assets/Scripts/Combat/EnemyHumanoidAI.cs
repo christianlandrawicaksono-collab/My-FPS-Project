@@ -97,6 +97,7 @@ namespace FPSFramework.Combat
         private NavMeshAgent _navAgent;
         private AudioSource _audioSource;
         private static AudioClip _sharedProcShootClip;
+        private static Material _sharedDroppedC4FallbackMat;
         private Light _muzzleLight;
         private Animator _animator;
         private CharacterController _charController;
@@ -831,8 +832,12 @@ namespace FPSFramework.Combat
             {
                 dropped = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 dropped.transform.localScale = new Vector3(0.35f, 0.12f, 0.35f);
-                Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                dropped.GetComponent<MeshRenderer>().sharedMaterial = new Material(s) { color = new Color(0.85f, 0.2f, 0.2f) };
+                if (_sharedDroppedC4FallbackMat == null)
+                {
+                    Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    _sharedDroppedC4FallbackMat = new Material(s) { name = "Mat_DroppedC4FallbackShared", color = new Color(0.85f, 0.2f, 0.2f) };
+                }
+                dropped.GetComponent<MeshRenderer>().sharedMaterial = _sharedDroppedC4FallbackMat;
             }
 
             dropped.name = "Dropped_C4_Dynamite";

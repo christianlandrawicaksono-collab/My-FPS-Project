@@ -100,6 +100,26 @@ namespace FPSFramework.Player
             GenerateProceduralAudioClips();
         }
 
+        private void OnDestroy()
+        {
+            if (_proceduralFootsteps != null)
+            {
+                for (int i = 0; i < _proceduralFootsteps.Length; i++)
+                {
+                    if (_proceduralFootsteps[i] != null)
+                    {
+                        Destroy(_proceduralFootsteps[i]);
+                        _proceduralFootsteps[i] = null;
+                    }
+                }
+            }
+            if (_proceduralLand != null)
+            {
+                Destroy(_proceduralLand);
+                _proceduralLand = null;
+            }
+        }
+
         private void Update()
         {
             if (_movementState == null) return;

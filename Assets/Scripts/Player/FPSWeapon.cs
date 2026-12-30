@@ -267,15 +267,14 @@ namespace FPSFramework.Player
         private FPSInputReader _inputReader;
         private IFPSMovementState _movementState;
         private FPSCameraController _cameraController;
+        private CharacterController _playerCC;
         private LayerMask _hitLayers;
 
-        // VFX Objects
+        // VFX Objects (owned instance material cleaned up in OnDestroy; tracers/casings/decals/sparks pooled in FPSWeaponVFXPool)
         private Light _muzzleLight;
         private GameObject _muzzleFlashQuad;
-        private ParticleSystem _impactSparks;
-        private static Material _bulletHoleMaterial;
-        private static readonly Queue<GameObject> _bulletHolePool = new Queue<GameObject>();
-        private const int MaxBulletHoles = 50;
+        private Material _muzzleFlashMat;
+        private Coroutine _muzzleFlashRoutine;
 
         private void Awake()
         {
@@ -307,6 +306,7 @@ namespace FPSFramework.Player
 
             _inputReader = GetComponentInParent<FPSInputReader>();
             _movementState = GetComponentInParent<IFPSMovementState>();
+            _playerCC = GetComponentInParent<CharacterController>();
 
             // Zero-Damage Guard: Kecualikan layer Ignore Raycast dan layer Viewmodel agar tembakan tidak membentur senjata sendiri
             int vmLayer = LayerMask.NameToLayer("Viewmodel");
@@ -339,7 +339,6 @@ namespace FPSFramework.Player
             }
 
             SetupMuzzleFlash();
-            SetupImpactSparks();
             FixWeaponMaterials();
 
             if (playerCamera == null) playerCamera = Camera.main;
@@ -365,6 +364,7 @@ namespace FPSFramework.Player
         private void OnEnable()
         {
             CancelReload();
+            ResetMuzzleFlash();
             _kickbackOffset = Vector3.zero;
             if (_originalLocalPos != Vector3.zero)
             {
@@ -377,6 +377,7 @@ namespace FPSFramework.Player
         {
             ResetScope();
             CancelReload();
+            ResetMuzzleFlash();
             if (_boltRoutine != null)
             {
                 StopCoroutine(_boltRoutine);
@@ -388,9 +389,18 @@ namespace FPSFramework.Player
             CurrentSprayOffset = Vector2.zero;
         }
 
+        private void OnDestroy()
+        {
+            if (_muzzleFlashMat != null)
+            {
+                Destroy(_muzzleFlashMat);
+                _muzzleFlashMat = null;
+            }
+        }
+
         /// <summary>
         /// Membatalkan proses reload yang sedang berlangsung seketika (contoh: quick-switch senjata).
-        /// Mereset flag IsReloading, menghentikan coroutine dan audio reload agar senjata tidak macet.
+        /// Mereset flag IsReloading dan menghentikan coroutine reload tanpa memotong ekor suara tembakan.
         /// </summary>
         public void CancelReload()
         {
@@ -402,11 +412,6 @@ namespace FPSFramework.Player
 
             IsReloading = false;
             _reloadTimer = 0f;
-
-            if (_audioSource != null && _audioSource.isPlaying)
-            {
-                _audioSource.Stop();
-            }
         }
 
         private void Update()
@@ -532,7 +537,8 @@ namespace FPSFramework.Player
             // Trigger Muzzle Flash VFX
             if (enableMuzzleFlash)
             {
-                StartCoroutine(MuzzleFlashRoutine());
+                if (_muzzleFlashRoutine != null) StopCoroutine(_muzzleFlashRoutine);
+                _muzzleFlashRoutine = StartCoroutine(MuzzleFlashRoutine());
             }
 
             // Trigger Casing Ejection VFX
@@ -646,25 +652,25 @@ namespace FPSFramework.Player
                         AudioSource.PlayClipAtPoint(bulletImpactSound, hit.point, 0.8f);
                     }
 
-                    // Spawn Impact Sparks
+                    // Spawn Impact Sparks (pooled)
                     if (enableImpactSparks)
                     {
-                        SpawnImpactSparks(hit.point, hit.normal);
+                        FPSWeaponVFXPool.Instance?.EmitImpactSparks(hit.point, hit.normal);
                     }
 
-                    // Spawn Bullet Hole Decal
+                    // Spawn Bullet Hole Decal (pooled, world-space scale)
                     if (enableBulletHoles)
                     {
-                        SpawnBulletHole(hit);
+                        FPSWeaponVFXPool.Instance?.SpawnBulletHole(hit);
                     }
                 }
             }
 
-            // Spawn Tracer line
-            StartCoroutine(SpawnTracerRoutine(startPos, targetPoint));
+            // Spawn Tracer line (pooled, tidak membeku saat quick-switch)
+            FPSWeaponVFXPool.Instance?.SpawnTracer(startPos, targetPoint, tracerMaterial, tracerDuration);
         }
 
-        #region VFX Implementations (Muzzle Flash, Sparks, Bullet Hole, Casing)
+        #region VFX Implementations (Muzzle Flash + Pooled Sparks/Decals/Casings/Tracers)
 
         private void SetupMuzzleFlash()
         {
@@ -691,10 +697,21 @@ namespace FPSFramework.Player
             Destroy(_muzzleFlashQuad.GetComponent<Collider>());
 
             Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            Material flashMat = new Material(unlitShader);
-            flashMat.color = new Color(1f, 0.9f, 0.45f, 0.95f);
-            _muzzleFlashQuad.GetComponent<MeshRenderer>().material = flashMat;
+            _muzzleFlashMat = new Material(unlitShader) { name = "Mat_MuzzleFlash_Instance" };
+            _muzzleFlashMat.color = new Color(1f, 0.9f, 0.45f, 0.95f);
+            _muzzleFlashQuad.GetComponent<MeshRenderer>().sharedMaterial = _muzzleFlashMat;
             _muzzleFlashQuad.SetActive(false);
+        }
+
+        private void ResetMuzzleFlash()
+        {
+            if (_muzzleFlashRoutine != null)
+            {
+                StopCoroutine(_muzzleFlashRoutine);
+                _muzzleFlashRoutine = null;
+            }
+            if (_muzzleLight != null) _muzzleLight.enabled = false;
+            if (_muzzleFlashQuad != null) _muzzleFlashQuad.SetActive(false);
         }
 
         private IEnumerator MuzzleFlashRoutine()
@@ -711,211 +728,24 @@ namespace FPSFramework.Player
 
             if (_muzzleLight != null) _muzzleLight.enabled = false;
             if (_muzzleFlashQuad != null) _muzzleFlashQuad.SetActive(false);
-        }
-
-        private void SetupImpactSparks()
-        {
-            GameObject sparkObj = new GameObject("WeaponImpactSparks_Pool");
-            _impactSparks = sparkObj.AddComponent<ParticleSystem>();
-
-            var main = _impactSparks.main;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime = new ParticleSystem.MinMaxCurve(0.2f, 0.35f);
-            main.startSpeed = new ParticleSystem.MinMaxCurve(4f, 8f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.015f, 0.035f);
-            main.startColor = new Color(1f, 0.8f, 0.25f, 1f);
-            main.gravityModifier = 4.5f;
-            main.playOnAwake = false;
-
-            var emission = _impactSparks.emission;
-            emission.rateOverTime = 0;
-
-            var shape = _impactSparks.shape;
-            shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 40f;
-            shape.radius = 0.02f;
-
-            var renderer = sparkObj.GetComponent<ParticleSystemRenderer>();
-            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            renderer.material = new Material(unlitShader);
-            renderer.material.color = new Color(1f, 0.85f, 0.3f);
-        }
-
-        private void SpawnImpactSparks(Vector3 position, Vector3 normal)
-        {
-            if (_impactSparks == null) return;
-            _impactSparks.transform.position = position;
-            _impactSparks.transform.rotation = Quaternion.LookRotation(normal);
-            _impactSparks.Emit(Random.Range(8, 14));
-        }
-
-        private void SpawnBulletHole(RaycastHit hit)
-        {
-            if (hit.collider == null || hit.collider.isTrigger) return;
-
-            // Jangan tempelkan lubang peluru pada collider tanpa mesh aktif atau collider hantu
-            Renderer colRend = hit.collider.GetComponent<Renderer>() ?? hit.collider.GetComponentInParent<Renderer>();
-            if (colRend != null && !colRend.enabled) return;
-
-            if (_bulletHoleMaterial == null)
-            {
-                _bulletHoleMaterial = CreateBulletHoleMaterial();
-            }
-
-            GameObject hole = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            hole.name = "BulletHole";
-            Destroy(hole.GetComponent<Collider>());
-
-            hole.transform.position = hit.point + (hit.normal * 0.0025f);
-            hole.transform.rotation = Quaternion.LookRotation(-hit.normal) * Quaternion.Euler(0f, 0f, Random.Range(0f, 360f));
-            hole.transform.localScale = Vector3.one * Random.Range(0.045f, 0.065f);
-            hole.transform.SetParent(hit.collider.transform);
-
-            MeshRenderer mr = hole.GetComponent<MeshRenderer>();
-            mr.material = _bulletHoleMaterial;
-
-            _bulletHolePool.Enqueue(hole);
-            if (_bulletHolePool.Count > MaxBulletHoles)
-            {
-                GameObject oldest = _bulletHolePool.Dequeue();
-                if (oldest != null) Destroy(oldest);
-            }
-
-            Destroy(hole, 25f);
-        }
-
-        private Material CreateBulletHoleMaterial()
-        {
-            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            Material mat = new Material(unlitShader);
-            mat.mainTexture = GenerateHoleTexture();
-
-            // Setup transparency
-            mat.SetFloat("_Surface", 1);
-            mat.SetFloat("_Blend", 0);
-            mat.renderQueue = 3000;
-            return mat;
-        }
-
-        private Texture2D GenerateHoleTexture()
-        {
-            int size = 64;
-            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            float center = size / 2f;
-            float radius = size * 0.42f;
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center));
-                    if (dist < radius * 0.45f)
-                    {
-                        // Core hole: dark black
-                        tex.SetPixel(x, y, new Color(0.04f, 0.04f, 0.04f, 0.95f));
-                    }
-                    else if (dist < radius)
-                    {
-                        // Burnt rim
-                        float t = (dist - radius * 0.45f) / (radius * 0.55f);
-                        float a = Mathf.Lerp(0.85f, 0f, t);
-                        tex.SetPixel(x, y, new Color(0.12f, 0.1f, 0.08f, a));
-                    }
-                    else
-                    {
-                        tex.SetPixel(x, y, Color.clear);
-                    }
-                }
-            }
-            tex.Apply();
-            return tex;
+            _muzzleFlashRoutine = null;
         }
 
         private void EjectCasing()
         {
+            FPSWeaponVFXPool pool = FPSWeaponVFXPool.Instance;
+            if (pool == null) return;
+
             Transform spawnPoint = ejectionPortTransform != null ? ejectionPortTransform : transform;
             Vector3 spawnPos = spawnPoint.position;
 
-            GameObject casing;
-            if (casingPrefab != null)
-            {
-                casing = Instantiate(casingPrefab, spawnPos, transform.rotation);
-            }
-            else
-            {
-                // Procedural brass casing cylinder
-                casing = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                casing.name = "BrassCasing";
-                casing.transform.position = spawnPos;
-                casing.transform.localScale = new Vector3(0.015f, 0.025f, 0.015f);
-                Shader litShader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                Material brassMat = new Material(litShader);
-                brassMat.color = new Color(0.85f, 0.7f, 0.25f);
-                casing.GetComponent<MeshRenderer>().material = brassMat;
-            }
-
-            // Pastikan casing memiliki Collider agar bisa bertubrukan dan bertengger di lantai
-            Collider casingCol = casing.GetComponentInChildren<Collider>();
-            if (casingCol == null)
-            {
-                // Prefab model seringkali belum memiliki Collider bawaan, jadi kita pasang BoxCollider otomatis
-                casingCol = casing.AddComponent<BoxCollider>();
-            }
-
-            Rigidbody rb = casing.GetComponent<Rigidbody>();
-            if (rb == null) rb = casing.AddComponent<Rigidbody>();
-            rb.mass = 0.02f;
-            // Gunakan ContinuousDynamic agar benda kecil berkecepatan tinggi tidak menembus lantai (tunneling)
-            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-
-            // Abaikan tubrukan dengan player controller agar pergerakan tidak terhambat
-            CharacterController playerCC = GetComponentInParent<CharacterController>();
-            if (casingCol != null && playerCC != null)
-            {
-                Physics.IgnoreCollision(casingCol, playerCC);
-            }
-
             // Dorongan selongsong ke kanan atas dan sedikit ke belakang
-            Vector3 force = (transform.right * Random.Range(2.0f, 3.0f)) +
-                            (transform.up * Random.Range(1.2f, 2.0f)) +
-                            (-transform.forward * Random.Range(0.2f, 0.6f));
+            Vector3 velocity = (transform.right * Random.Range(2.0f, 3.0f)) +
+                               (transform.up * Random.Range(1.2f, 2.0f)) +
+                               (-transform.forward * Random.Range(0.2f, 0.6f));
+            Vector3 angularVelocity = Random.insideUnitSphere * 25f;
 
-            rb.linearVelocity = force;
-            rb.angularVelocity = Random.insideUnitSphere * 25f;
-
-            // Selongsong bertahan di lantai sesuai durasi casingLifetime sebelum dihancurkan
-            Destroy(casing, casingLifetime);
-        }
-
-        private IEnumerator SpawnTracerRoutine(Vector3 start, Vector3 end)
-        {
-            GameObject tracerObj = new GameObject("Tracer");
-            LineRenderer line = tracerObj.AddComponent<LineRenderer>();
-
-            line.startWidth = 0.02f;
-            line.endWidth = 0.01f;
-            line.positionCount = 2;
-            line.SetPosition(0, start);
-            line.SetPosition(1, end);
-
-            // Material visual warna kuning/oranye proyektil
-            if (tracerMaterial != null)
-            {
-                line.material = tracerMaterial;
-            }
-            else
-            {
-                line.material = new Material(Shader.Find("Sprites/Default"));
-                line.startColor = new Color(1f, 0.85f, 0.4f, 0.8f);
-                line.endColor = new Color(1f, 0.5f, 0.1f, 0.2f);
-            }
-
-            yield return new WaitForSeconds(tracerDuration);
-
-            if (tracerObj != null)
-            {
-                Destroy(tracerObj);
-            }
+            pool.EjectCasing(casingPrefab, spawnPos, transform.rotation, velocity, angularVelocity, casingLifetime, _playerCC);
         }
 
         #endregion
@@ -1000,11 +830,15 @@ namespace FPSFramework.Player
         /// </summary>
         public void ResetAmmoAndRecoil()
         {
-            StopAllCoroutines();
+            CancelReload();
+            ResetMuzzleFlash();
+            if (_boltRoutine != null)
+            {
+                StopCoroutine(_boltRoutine);
+                _boltRoutine = null;
+            }
             if (isSniper) ResetScope();
             IsBoltCycling = false;
-            _boltRoutine = null;
-            IsReloading = false;
             CurrentAmmo = magazineSize;
             ReserveAmmo = maxReserveAmmo;
             BurstBulletIndex = 0;
@@ -1015,19 +849,11 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
-        /// Membersihkan seluruh bekas lubang peluru di arena saat pergantian ronde.
+        /// Membersihkan seluruh bekas lubang peluru, tracer, dan selongsong di arena saat pergantian ronde.
         /// </summary>
         public static void ClearAllBulletHoles()
         {
-            while (_bulletHolePool.Count > 0)
-            {
-                GameObject hole = _bulletHolePool.Dequeue();
-                if (hole != null)
-                {
-                    if (Application.isPlaying) Destroy(hole);
-                    else DestroyImmediate(hole);
-                }
-            }
+            FPSWeaponVFXPool.ClearAllActiveVFX();
         }
         /// <summary>
         /// Mengonfigurasi parameter persenjataan secara dinamis (misal untuk pistol).
@@ -1127,36 +953,7 @@ namespace FPSFramework.Player
 
         public void FixWeaponMaterials()
         {
-            Shader urpShader = Shader.Find("Universal Render Pipeline/Lit");
-            if (urpShader == null) return;
-
-            Renderer[] rends = GetComponentsInChildren<Renderer>(true);
-            foreach (var r in rends)
-            {
-                Material[] mats = r.sharedMaterials;
-                bool changed = false;
-                for (int i = 0; i < mats.Length; i++)
-                {
-                    Material m = mats[i];
-                    if (m != null && (m.shader == null || m.shader.name == "Standard" || m.shader.name.Contains("Error") || m.shader.name.Contains("InternalErrorShader") || !m.HasProperty("_BaseMap")))
-                    {
-                        Texture tex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null;
-                        Color col = m.HasProperty("_Color") ? m.color : Color.white;
-                        m.shader = urpShader;
-                        if (tex != null)
-                        {
-                            m.SetTexture("_BaseMap", tex);
-                            m.SetTexture("_MainTex", tex);
-                        }
-                        m.SetColor("_BaseColor", col);
-                        changed = true;
-                    }
-                }
-                if (changed)
-                {
-                    r.sharedMaterials = mats;
-                }
-            }
+            FPSWeaponManager.FixRenderersMaterials(gameObject);
         }
 
         #region Sniper & Scope Methods

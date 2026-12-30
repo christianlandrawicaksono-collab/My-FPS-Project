@@ -224,6 +224,15 @@ namespace FPSFramework.Player
             }
         }
 
+        private void OnDestroy()
+        {
+            if (_pixelTex != null) { Destroy(_pixelTex); _pixelTex = null; }
+            if (_scopeApertureTexture != null) { Destroy(_scopeApertureTexture); _scopeApertureTexture = null; }
+            if (_procKillChime != null) { Destroy(_procKillChime); _procKillChime = null; }
+            if (_procHeadshotClip != null) { Destroy(_procHeadshotClip); _procHeadshotClip = null; }
+            if (_procBodyshotClip != null) { Destroy(_procBodyshotClip); _procBodyshotClip = null; }
+        }
+
         private void HandlePlayerDamaged(Vector3 dir)
         {
             _damageFlashTimer = 0.35f;

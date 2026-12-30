@@ -995,29 +995,32 @@ namespace FPSFramework.Player
         public static void FixRenderersMaterials(GameObject root)
         {
             if (root == null) return;
-            Shader urpShader = Shader.Find("Universal Render Pipeline/Lit");
-            if (urpShader == null) return;
 
             Renderer[] rends = root.GetComponentsInChildren<Renderer>(true);
             foreach (var r in rends)
             {
+                if (r == null) continue;
                 Material[] mats = r.sharedMaterials;
                 bool changed = false;
                 for (int i = 0; i < mats.Length; i++)
                 {
                     Material m = mats[i];
-                    if (m != null && (m.shader == null || m.shader.name == "Standard" || m.shader.name.Contains("Error") || m.shader.name.Contains("InternalErrorShader") || !m.HasProperty("_BaseMap")))
+                    bool needsFallback = m == null || m.shader == null ||
+                                         m.shader.name == "Standard" ||
+                                         m.shader.name.Contains("Error") ||
+                                         m.shader.name.Contains("InternalErrorShader") ||
+                                         !m.shader.name.StartsWith("Universal Render Pipeline");
+                    if (!needsFallback) continue;
+
+                    FPSWeaponVFXPool pool = FPSWeaponVFXPool.Instance;
+                    if (pool != null)
                     {
-                        Texture tex = m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null;
-                        Color col = m.HasProperty("_Color") ? m.color : Color.white;
-                        m.shader = urpShader;
-                        if (tex != null)
-                        {
-                            m.SetTexture("_BaseMap", tex);
-                            m.SetTexture("_MainTex", tex);
-                        }
-                        m.SetColor("_BaseColor", col);
+                        mats[i] = pool.GetOrCreateSafeUrpMaterial(m);
                         changed = true;
+                    }
+                    else
+                    {
+                        Debug.LogWarning($"[FPSWeaponManager] Non-URP or missing material on '{r.name}' (skipped mutating shared asset).");
                     }
                 }
                 if (changed)

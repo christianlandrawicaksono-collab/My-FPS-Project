@@ -46,6 +46,15 @@ namespace FPSFramework.Combat
             GenerateClickAudio();
         }
 
+        private void OnDestroy()
+        {
+            if (_procClickClip != null)
+            {
+                Destroy(_procClickClip);
+                _procClickClip = null;
+            }
+        }
+
         private void Start()
         {
             if (targetDummy == null)

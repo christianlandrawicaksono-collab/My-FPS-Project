@@ -73,12 +73,12 @@ namespace FPSFramework.Combat
         private readonly List<EnemyHumanoidAI> _activeBots = new List<EnemyHumanoidAI>();
         private float _matchOverEnteredTime = -99f;
 
-        // Audio
+        // Audio (cached static so match restarts never leak procedural clips)
         private AudioSource _audioSource;
-        private AudioClip _beepShort;
-        private AudioClip _beepHigh;
-        private AudioClip _roundWinClip;
-        private AudioClip _roundLoseClip;
+        private static AudioClip _beepShort;
+        private static AudioClip _beepHigh;
+        private static AudioClip _roundWinClip;
+        private static AudioClip _roundLoseClip;
         private int _lastCountdownSecond = -1;
 
         private void Awake()
@@ -537,10 +537,10 @@ namespace FPSFramework.Combat
 
         private void GenerateProceduralSounds()
         {
-            _beepShort = CreateToneClip(650f, 0.08f);
-            _beepHigh = CreateToneClip(1100f, 0.22f);
-            _roundWinClip = CreateMajorChordClip(0.6f);
-            _roundLoseClip = CreateMinorChordClip(0.7f);
+            if (_beepShort == null) _beepShort = CreateToneClip(650f, 0.08f);
+            if (_beepHigh == null) _beepHigh = CreateToneClip(1100f, 0.22f);
+            if (_roundWinClip == null) _roundWinClip = CreateMajorChordClip(0.6f);
+            if (_roundLoseClip == null) _roundLoseClip = CreateMinorChordClip(0.7f);
         }
 
         private AudioClip CreateToneClip(float frequency, float duration)

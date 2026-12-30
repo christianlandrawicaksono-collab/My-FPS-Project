@@ -43,8 +43,14 @@ namespace FPSFramework.Combat
         // Audio & Visual Helpers
         private AudioSource _audioSource;
         private Light _indicatorLight;
-        private AudioClip _beepClip;
-        private AudioClip _defuseClickClip;
+        private static AudioClip _sharedBeepClip;
+        private static AudioClip _sharedDefuseClickClip;
+        private static AudioClip _sharedExplosionClip;
+        private static Material _sharedFallbackMat;
+        private static Material _sharedMegaBlastMat;
+        private static MaterialPropertyBlock _megaBlastMpb;
+        private static readonly int BaseColorPropId = Shader.PropertyToID("_BaseColor");
+        private static readonly int ColorPropId = Shader.PropertyToID("_Color");
         private float _nextBeepTime = 0f;
         private float _nextDefuseClickTime = 0f;
         private Transform _playerTransform;
@@ -77,9 +83,12 @@ namespace FPSFramework.Combat
                 bundle.transform.localPosition = new Vector3(0f, 0.15f, 0f);
                 SafeDestroy(bundle.GetComponent<Collider>());
 
-                Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-                Material mat = new Material(s) { color = new Color(0.85f, 0.18f, 0.18f) };
-                bundle.GetComponent<MeshRenderer>().sharedMaterial = mat;
+                if (_sharedFallbackMat == null)
+                {
+                    Shader s = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                    _sharedFallbackMat = new Material(s) { name = "Mat_C4_FallbackShared", color = new Color(0.85f, 0.18f, 0.18f) };
+                }
+                bundle.GetComponent<MeshRenderer>().sharedMaterial = _sharedFallbackMat;
             }
 
             // Collider untuk raycast & deteksi
@@ -130,8 +139,9 @@ namespace FPSFramework.Combat
             _indicatorLight.range = 3.5f;
             _indicatorLight.intensity = 0f;
 
-            _beepClip = GenerateProceduralBeepClip(950f, 0.08f);
-            _defuseClickClip = GenerateProceduralDefuseClickClip();
+            if (_sharedBeepClip == null) _sharedBeepClip = GenerateProceduralBeepClip(950f, 0.08f);
+            if (_sharedDefuseClickClip == null) _sharedDefuseClickClip = GenerateProceduralDefuseClickClip();
+            if (_sharedExplosionClip == null) _sharedExplosionClip = GenerateGiantExplosionClip();
         }
 
         private void Start()
@@ -183,10 +193,10 @@ namespace FPSFramework.Combat
 
                 _nextBeepTime = Time.time + interval;
 
-                if (_beepClip != null && _audioSource != null)
+                if (_sharedBeepClip != null && _audioSource != null)
                 {
                     _audioSource.pitch = Mathf.Lerp(1.35f, 1.0f, RemainingTime / bombDuration);
-                    _audioSource.PlayOneShot(_beepClip, 0.85f);
+                    _audioSource.PlayOneShot(_sharedBeepClip, 0.85f);
                 }
 
                 StartCoroutine(FlashIndicatorRoutine(0.09f));
@@ -255,10 +265,10 @@ namespace FPSFramework.Combat
                     _defuseLockedWeapon = true;
                 }
 
-                if (Time.time >= _nextDefuseClickTime && _defuseClickClip != null)
+                if (Time.time >= _nextDefuseClickTime && _sharedDefuseClickClip != null)
                 {
                     _nextDefuseClickTime = Time.time + 0.3f;
-                    _audioSource.PlayOneShot(_defuseClickClip, 0.5f);
+                    _audioSource.PlayOneShot(_sharedDefuseClickClip, 0.5f);
                 }
 
                 OnAnyDefuseProgress?.Invoke(CurrentDefuseProgress, requiredDefuseTime);
@@ -331,12 +341,12 @@ namespace FPSFramework.Combat
 
             Vector3 blastCenter = transform.position;
 
-            // 1. Suara Ledakan Raksasa
-            AudioClip giantExplosionClip = GenerateGiantExplosionClip();
+            // 1. Suara Ledakan Raksasa (cached static clip)
+            if (_sharedExplosionClip == null) _sharedExplosionClip = GenerateGiantExplosionClip();
             GameObject soundObj = new GameObject("C4_MegaBlast_Audio");
             soundObj.transform.position = blastCenter;
             AudioSource src = soundObj.AddComponent<AudioSource>();
-            src.clip = giantExplosionClip;
+            src.clip = _sharedExplosionClip;
             src.spatialBlend = 0.5f;
             src.volume = 1.0f;
             src.Play();
@@ -431,24 +441,35 @@ namespace FPSFramework.Combat
             fireball.transform.localScale = Vector3.one * 3f;
             Destroy(fireball.GetComponent<Collider>());
 
-            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
-            Material mat = new Material(s) { color = new Color(1.0f, 0.4f, 0.05f, 1.0f) };
-            if (mat.HasProperty("_Surface"))
+            if (_sharedMegaBlastMat == null)
             {
-                mat.SetFloat("_Surface", 1f);
-                mat.SetFloat("_Blend", 0f);
-                mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetInt("_ZWrite", 0);
-                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.renderQueue = 3000;
+                Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
+                _sharedMegaBlastMat = new Material(s) { name = "Mat_C4_MegaBlastShared", color = new Color(1.0f, 0.4f, 0.05f, 1.0f) };
+                if (_sharedMegaBlastMat.HasProperty("_Surface"))
+                {
+                    _sharedMegaBlastMat.SetFloat("_Surface", 1f);
+                    _sharedMegaBlastMat.SetFloat("_Blend", 0f);
+                    _sharedMegaBlastMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    _sharedMegaBlastMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    _sharedMegaBlastMat.SetInt("_ZWrite", 0);
+                    _sharedMegaBlastMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _sharedMegaBlastMat.renderQueue = 3000;
+                }
             }
-            fireball.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            if (_megaBlastMpb == null) _megaBlastMpb = new MaterialPropertyBlock();
+
+            MeshRenderer fbRenderer = fireball.GetComponent<MeshRenderer>();
+            fbRenderer.sharedMaterial = _sharedMegaBlastMat;
+            Color baseBlastColor = new Color(1.0f, 0.4f, 0.05f, 1.0f);
+            _megaBlastMpb.SetColor(BaseColorPropId, baseBlastColor);
+            _megaBlastMpb.SetColor(ColorPropId, baseBlastColor);
+            fbRenderer.SetPropertyBlock(_megaBlastMpb);
 
             IEnumerator MegaBlastRoutine()
             {
                 float t = 0f;
                 float dur = 0.85f;
+                MaterialPropertyBlock mpb = new MaterialPropertyBlock();
                 while (t < dur)
                 {
                     t += Time.deltaTime;
@@ -457,13 +478,17 @@ namespace FPSFramework.Combat
                     if (fireball != null)
                     {
                         fireball.transform.localScale = Vector3.Lerp(Vector3.one * 3f, Vector3.one * 14f, Mathf.Sqrt(p));
-                        Color c = mat.color;
+                        Color c = baseBlastColor;
                         c.a = Mathf.Lerp(1.0f, 0f, p);
-                        mat.color = c;
+                        if (fbRenderer != null)
+                        {
+                            mpb.SetColor(BaseColorPropId, c);
+                            mpb.SetColor(ColorPropId, c);
+                            fbRenderer.SetPropertyBlock(mpb);
+                        }
                     }
                     yield return null;
                 }
-                Destroy(mat);
                 Destroy(blastObj);
             }
 
@@ -474,8 +499,6 @@ namespace FPSFramework.Combat
         {
             ReleaseDefuseWeaponLock();
             if (ActiveC4 == this) ActiveC4 = null;
-            if (_beepClip != null) Destroy(_beepClip);
-            if (_defuseClickClip != null) Destroy(_defuseClickClip);
         }
 
         private static AudioClip GenerateProceduralBeepClip(float frequency, float duration)
