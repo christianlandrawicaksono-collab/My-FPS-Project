@@ -55,6 +55,7 @@ namespace FPSFramework.Player
         {
             public Vector3 WorldPos;
             public string Text;
+            public GUIContent Content;
             public bool IsHeadshot;
             public float RemainingTime;
             public float MaxDuration;
@@ -67,11 +68,16 @@ namespace FPSFramework.Player
         private class KillfeedEntry
         {
             public string Attacker;
-            public string Weapon;
+            public string WeaponTag;
             public string Victim;
             public bool WasHeadshot;
             public float RemainingTime;
             public float SlideTimer;
+            public bool SizesMeasured;
+            public float AttackerWidth;
+            public float WeaponWidth;
+            public float VictimWidth;
+            public float TotalWidth;
         }
 
         private readonly List<KillfeedEntry> _activeKillfeed = new List<KillfeedEntry>();
@@ -86,6 +92,7 @@ namespace FPSFramework.Player
         // Elimination Banner State
         private float _bannerTimer;
         private string _bannerText = "";
+        private string _cachedBannerLabel = "";
         private bool _bannerIsHeadshot = false;
 
         // Hitmarker State
@@ -96,10 +103,20 @@ namespace FPSFramework.Player
         private PlayerHealth _playerHealth;
         private float _damageFlashTimer;
 
-        // Crosshair Smoothing State
+        // Crosshair, Scope & Proximity State (diperbarui di Update(), dibaca di OnGUI())
         private Vector2 _smoothCrosshairScreenPos;
         private bool _isCrosshairInitialized;
         private float _smoothCrosshairGap = 6f;
+        private float _cachedCrosshairTotalSpread;
+        private bool _cachedScopeIsMoving;
+        private float _cachedScopeJitter;
+        private bool _isNearDroppedC4;
+        private float _plantedC4Distance = float.MaxValue;
+        private int _lastScreenW;
+        private int _lastScreenH;
+        private int _pressedBuyButtonId = -1;
+        private Camera _cachedMainCamera;
+        private FPSTacticalRadar _radar;
 
         // Audio & Visual Helpers
         private AudioSource _audioSource;
@@ -109,19 +126,80 @@ namespace FPSFramework.Player
         private Texture2D _pixelTex;
         private Texture2D _scopeApertureTexture;
 
-        // Styles
-        private GUIStyle _hudTitleStyle;
-        private GUIStyle _hudBigNumStyle;
-        private GUIStyle _hudSubStyle;
-        private GUIStyle _damageTextStyle;
-        private GUIStyle _bannerStyle;
-        private GUIStyle _debugStyle;
-        private GUIStyle _scoreboardTimerStyle;
-        private GUIStyle _scoreboardTeamStyle;
-        private GUIStyle _scoreboardScoreStyle;
-        private GUIStyle _scoreboardSubStyle;
-        private GUIStyle _roundBannerBigStyle;
-        private GUIStyle _roundBannerSubStyle;
+        // Cached Styles (NonSerialized agar tidak ter-serialisasi blank oleh Editor / Domain Reload)
+        [System.NonSerialized] private bool _stylesInitialized;
+        [System.NonSerialized] private GUIStyle _hudTitleStyle;
+        [System.NonSerialized] private GUIStyle _hudTitleCenterStyle;
+        [System.NonSerialized] private GUIStyle _hudBigNumStyle;
+        [System.NonSerialized] private GUIStyle _hudSubStyle;
+        [System.NonSerialized] private GUIStyle _badgeStyle;
+        [System.NonSerialized] private GUIStyle _cashStyle;
+        [System.NonSerialized] private GUIStyle _buyHintStyle;
+        [System.NonSerialized] private GUIStyle _buyTitleStyle;
+        [System.NonSerialized] private GUIStyle _buyInfoStyle;
+        [System.NonSerialized] private GUIStyle _buyFooterStyle;
+        [System.NonSerialized] private GUIStyle _buyCatStyle;
+        [System.NonSerialized] private GUIStyle _buyItemNameStyle;
+        [System.NonSerialized] private GUIStyle _buyItemPriceStyle;
+        [System.NonSerialized] private GUIStyle _buyItemDescStyle;
+        [System.NonSerialized] private GUIStyle _scopeInfoStyle;
+        [System.NonSerialized] private GUIStyle _scopeStatusStyle;
+        [System.NonSerialized] private GUIStyle _damageTextStyle;
+        [System.NonSerialized] private GUIStyle _bannerStyle;
+        [System.NonSerialized] private GUIStyle _debugStyle;
+        [System.NonSerialized] private GUIStyle _scoreboardTimerStyle;
+        [System.NonSerialized] private GUIStyle _scoreboardTeamStyle;
+        [System.NonSerialized] private GUIStyle _scoreboardScoreStyle;
+        [System.NonSerialized] private GUIStyle _scoreboardSubStyle;
+        [System.NonSerialized] private GUIStyle _roundBannerBigStyle;
+        [System.NonSerialized] private GUIStyle _roundBannerSubStyle;
+
+        // Cached Static Labels & Slot Arrays (Zero GC per frame)
+        private static readonly string[] _slotLabels4Rifle = { "1 SMG", "2 PSTL", "3 KNIF", "4 NADE" };
+        private static readonly string[] _slotLabels4Awp = { "1 AWP", "2 PSTL", "3 KNIF", "4 NADE" };
+        private static readonly string[] _slotLabels5Rifle = { "1 SMG", "2 PSTL", "3 KNIF", "4 NADE", "5 C4" };
+        private static readonly string[] _slotLabels5Awp = { "1 AWP", "2 PSTL", "3 KNIF", "4 NADE", "5 C4" };
+        private static readonly WeaponSlot[] _slots4 = { WeaponSlot.Primary, WeaponSlot.Secondary, WeaponSlot.Melee, WeaponSlot.Grenade };
+        private static readonly WeaponSlot[] _slots5 = { WeaponSlot.Primary, WeaponSlot.Secondary, WeaponSlot.Melee, WeaponSlot.Grenade, WeaponSlot.C4 };
+        private static readonly float[] _scopeTickRatios = { 0.2f, 0.4f, 0.6f, 0.8f };
+        private static string[] _intStrings;
+
+        // Cached Dynamic Strings (diperbarui hanya saat nilainya berubah)
+        private int _cachedCashValue = int.MinValue;
+        private string _cachedCashText = "$0";
+        private int _cachedBuyCash = int.MinValue;
+        private int _cachedBuyTimeSec = int.MinValue;
+        private string _cachedBuyHeaderText = "";
+        private int _cachedReserveAmmoValue = int.MinValue;
+        private string _cachedReserveAmmoText = "/ 0";
+        private int _cachedDefuseTenths = int.MinValue;
+        private string _cachedDefuseTimeText = "0.0s";
+        private int _cachedFragCount = int.MinValue;
+        private string _cachedFragDescText = "High explosive blast radius (0/1)";
+        private int _cachedTimerKey = int.MinValue;
+        private bool _cachedTimerWasBomb;
+        private string _cachedTimerText = "00:00";
+        private int _cachedRoundNumber = int.MinValue;
+        private RoundState _cachedRoundState = (RoundState)(-1);
+        private string _cachedRoundSiteName = "";
+        private string _cachedRoundLabel = "";
+        private int _cachedLastScoreP = int.MinValue;
+        private int _cachedLastScoreB = int.MinValue;
+        private string _cachedRoundEndScoreText = "";
+        private string _cachedMatchFinalScoreText = "";
+        private SniperScopeStage _cachedScopeStage = SniperScopeStage.Unscoped;
+        private int _cachedScopeMagTenths = int.MinValue;
+        private string _cachedScopeZoomText = "MAG: 1.0x [WIDE]";
+        private int _cachedTelSpeedHundredths = int.MinValue;
+        private int _cachedTelMaxSpeedTenths = int.MinValue;
+        private string _cachedTelSpeedText = "Speed: 0.00 m/s (Max: 0.0)";
+        private int _cachedTelInaccHundredths = int.MinValue;
+        private string _cachedTelInaccText = "Inaccuracy Mod: 0.00x";
+        private readonly GUIContent _measureContent = new GUIContent();
+        private float _cachedHsBadgeWidth = 30f;
+        private bool _hsBadgeMeasured;
+        private string _cachedWeaponNameUpper = "";
+        private string _cachedWeaponNameSource = "";
 
         private void Awake()
         {
@@ -156,6 +234,10 @@ namespace FPSFramework.Player
             _pixelTex.SetPixel(0, 0, Color.white);
             _pixelTex.Apply();
 
+            EnsureIntStringCache();
+            _cachedMainCamera = Camera.main;
+            _radar = GetComponent<FPSTacticalRadar>() ?? GetComponentInParent<FPSTacticalRadar>();
+
             GenerateKillChimeAudio();
             GenerateHitAudio();
         }
@@ -163,9 +245,13 @@ namespace FPSFramework.Player
         private void Start()
         {
             // Pastikan Radar Tactical otomatis terpasang
-            if (GetComponent<FPSTacticalRadar>() == null && GetComponentInParent<FPSTacticalRadar>() == null)
+            if (_radar == null)
             {
-                gameObject.AddComponent<FPSTacticalRadar>();
+                _radar = GetComponent<FPSTacticalRadar>() ?? GetComponentInParent<FPSTacticalRadar>();
+                if (_radar == null)
+                {
+                    _radar = gameObject.AddComponent<FPSTacticalRadar>();
+                }
             }
 
             // Pastikan TacticalRoundManager aktif di scene
@@ -290,6 +376,100 @@ namespace FPSFramework.Player
                     _activeKillfeed.RemoveAt(i);
                 }
             }
+
+            if (_cachedMainCamera == null)
+            {
+                _cachedMainCamera = Camera.main;
+            }
+
+            // Reset tombol tekan Buy Menu bila menu tidak terbuka
+            if (FPSEconomyManager.Instance == null || !FPSEconomyManager.Instance.IsBuyMenuOpen)
+            {
+                _pressedBuyButtonId = -1;
+            }
+
+            UpdateCrosshairAndScopeState();
+            UpdateBombProximityState();
+        }
+
+        private void UpdateCrosshairAndScopeState()
+        {
+            FPSWeapon curWeapon = (FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.ActiveGun != null)
+                ? FPSWeaponManager.Instance.ActiveGun
+                : weapon;
+
+            float inaccuracy = movementController != null ? movementController.InaccuracyModifier : 0f;
+            float totalSpread = inaccuracy;
+            if (curWeapon != null)
+            {
+                totalSpread += (curWeapon.CurrentSpread * 15f) + (curWeapon.BurstBulletIndex * 0.035f);
+            }
+            _cachedCrosshairTotalSpread = totalSpread;
+
+            float targetGap = 6f + (totalSpread * 22f);
+            float dt = Time.deltaTime;
+            if (dt > 0f)
+            {
+                _smoothCrosshairGap = Mathf.Lerp(_smoothCrosshairGap, targetGap, 1f - Mathf.Exp(-22f * dt));
+            }
+
+            int screenW = Screen.width;
+            int screenH = Screen.height;
+            if (_lastScreenW != screenW || _lastScreenH != screenH)
+            {
+                _lastScreenW = screenW;
+                _lastScreenH = screenH;
+                _isCrosshairInitialized = false;
+            }
+
+            Vector2 targetCrosshairPos = new Vector2(screenW * 0.5f, screenH * 0.5f);
+            if (followRecoil && curWeapon != null && _cachedMainCamera != null)
+            {
+                Vector3 worldAimPoint = curWeapon.GetCurrentRecoilAimPoint(30f);
+                Vector3 screenPoint = _cachedMainCamera.WorldToScreenPoint(worldAimPoint);
+                if (screenPoint.z > 0f)
+                {
+                    targetCrosshairPos = new Vector2(screenPoint.x, screenH - screenPoint.y);
+                }
+            }
+
+            if (!_isCrosshairInitialized)
+            {
+                _smoothCrosshairScreenPos = targetCrosshairPos;
+                _isCrosshairInitialized = true;
+            }
+            else if (dt > 0f)
+            {
+                _smoothCrosshairScreenPos = Vector2.Lerp(_smoothCrosshairScreenPos, targetCrosshairPos, 1f - Mathf.Exp(-followRecoilSnappiness * dt));
+            }
+
+            _cachedScopeIsMoving = inaccuracy > 0.04f;
+            _cachedScopeJitter = (curWeapon != null && curWeapon.IsScoped && _cachedScopeIsMoving && dt > 0f)
+                ? Random.Range(-1.5f, 1.5f)
+                : 0f;
+        }
+
+        private void UpdateBombProximityState()
+        {
+            if (_cachedMainCamera == null)
+            {
+                _isNearDroppedC4 = false;
+                _plantedC4Distance = float.MaxValue;
+                return;
+            }
+
+            Vector3 camPos = _cachedMainCamera.transform.position;
+            if (PlantedC4.ActiveC4 != null)
+            {
+                _isNearDroppedC4 = false;
+                _plantedC4Distance = Vector3.Distance(camPos, PlantedC4.ActiveC4.transform.position);
+            }
+            else
+            {
+                _plantedC4Distance = float.MaxValue;
+                GameObject dropped = EnemyHumanoidAI.ActiveDroppedC4;
+                _isNearDroppedC4 = dropped != null && Vector3.Distance(camPos, dropped.transform.position) <= 12f;
+            }
         }
 
         private void UpdateDamagePopups()
@@ -335,14 +515,16 @@ namespace FPSFramework.Player
             Vector3 scatter = Random.insideUnitSphere * 0.12f;
             scatter.y = Mathf.Abs(scatter.y);
 
+            string popupText = isHeadshot ? $"CRIT {damage:F0}" : $"-{damage:F0}";
             DamagePopup popup = new DamagePopup
             {
                 WorldPos = hitPoint + Vector3.up * 0.2f + scatter,
-                Text = isHeadshot ? $"CRIT {damage:F0}" : $"-{damage:F0}",
+                Text = popupText,
+                Content = new GUIContent(popupText),
                 IsHeadshot = isHeadshot,
                 RemainingTime = damageNumberDuration,
                 MaxDuration = damageNumberDuration,
-                Velocity = Vector3.up * floatUpSpeed + (Camera.main != null ? Camera.main.transform.right : Vector3.right) * Random.Range(-0.25f, 0.25f)
+                Velocity = Vector3.up * floatUpSpeed + (_cachedMainCamera != null ? _cachedMainCamera.transform.right : Vector3.right) * Random.Range(-0.25f, 0.25f)
             };
 
             _activePopups.Add(popup);
@@ -388,6 +570,7 @@ namespace FPSFramework.Player
             {
                 _bannerIsHeadshot = wasHeadshot;
                 _bannerText = streakText;
+                _cachedBannerLabel = $"[ {streakText} ]";
                 _bannerTimer = bannerDuration;
             }
 
@@ -416,8 +599,8 @@ namespace FPSFramework.Player
 
             KillfeedEntry entry = new KillfeedEntry
             {
-                Attacker = "PLAYER",
-                Weapon = currentWeapon,
+                Attacker = "CT (YOU)",
+                WeaponTag = $"[{currentWeapon}]",
                 Victim = cleanVictim,
                 WasHeadshot = wasHeadshot,
                 RemainingTime = KillfeedDuration,
@@ -433,78 +616,98 @@ namespace FPSFramework.Player
 
         private void OnGUI()
         {
+            Event e = Event.current;
+            if (e == null) return;
+
             // Sembunyikan seluruh HUD in-game jika berada di menu (Main Menu, Pause, Settings, Controls)
             if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed)
             {
+                _pressedBuyButtonId = -1;
                 return;
             }
 
+            bool isRepaint = e.type == EventType.Repaint;
+            bool isBuyMenuOpen = FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen;
+
+            // Seluruh elemen non-interaktif hanya digambar pada EventType.Repaint
+            if (!isRepaint && !isBuyMenuOpen) return;
+
             InitStyles();
 
-            // 0. Red Screen Damage Vignette Flash saat tertembak
-            if (_damageFlashTimer > 0f)
+            Color prevColor = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
+
+            if (isRepaint)
             {
-                DrawDamageFlashVignette();
+                // 0. Red Screen Damage Vignette Flash saat tertembak
+                if (_damageFlashTimer > 0f)
+                {
+                    DrawDamageFlashVignette();
+                }
+
+                // 1. Gambar Floating Damage Numbers di dunia 3D
+                if (enableDamageNumbers)
+                {
+                    DrawFloatingDamageNumbers();
+                }
+
+                // 2. Gambar Crosshair & Follow Recoil & Hitmarker
+                DrawCrosshairAndHitmarker();
+
+                // 3. Gambar HUD Pojok Kiri Bawah (Health, Armor, Cash)
+                DrawHealthWidget();
+                DrawArmorAndKitWidget();
+                DrawCashWidget();
+
+                // 4. Gambar HUD Pojok Kanan Bawah (Weapon Slots & Ammo)
+                DrawWeaponSlotsWidget();
+                DrawAmmoWidget();
+
+                // 4b. Gambar Defusal Meter / Prompt jika ada bom aktif
+                DrawBombDefusalWidget();
+
+                // 5. Gambar Elimination Banner
+                if (_bannerTimer > 0f)
+                {
+                    DrawEliminationBanner();
+                }
+
+                // 6. Gambar Debug Telemetry jika aktif (F3)
+                if (showDebugTelemetry)
+                {
+                    DrawDebugTelemetry();
+                }
+
+                // 7. Gambar Tactical Esports Killfeed di Pojok Kanan Atas
+                DrawTacticalKillfeed();
+
+                // 8. Gambar Top-Center Esports Scoreboard
+                DrawTopCenterScoreboard();
+
+                // 9. Gambar Round State Transition Banner
+                DrawRoundStateBanner();
             }
 
-            // 1. Gambar Floating Damage Numbers di dunia 3D
-            if (enableDamageNumbers)
+            // 10. Gambar & tangani input Tactical Buy Menu jika tombol 'B' ditekan dan menu aktif
+            if (isBuyMenuOpen)
             {
-                DrawFloatingDamageNumbers();
+                DrawBuyMenuPanel(e, isRepaint);
             }
 
-            // 2. Gambar Crosshair & Follow Recoil & Hitmarker
-            DrawCrosshairAndHitmarker();
-
-            // 3. Gambar HUD Pojok Kiri Bawah (Health, Armor, Cash)
-            DrawHealthWidget();
-            DrawArmorAndKitWidget();
-            DrawCashWidget();
-
-            // 4. Gambar HUD Pojok Kanan Bawah (Weapon Slots & Ammo)
-            DrawWeaponSlotsWidget();
-            DrawAmmoWidget();
-
-            // 4b. Gambar Defusal Meter / Prompt jika ada bom aktif
-            DrawBombDefusalWidget();
-
-            // 5. Gambar Elimination Banner
-            if (_bannerTimer > 0f)
-            {
-                DrawEliminationBanner();
-            }
-
-            // 6. Gambar Debug Telemetry jika aktif (F3)
-            if (showDebugTelemetry)
-            {
-                DrawDebugTelemetry();
-            }
-
-            // 7. Gambar Tactical Esports Killfeed di Pojok Kanan Atas
-            DrawTacticalKillfeed();
-
-            // 8. Gambar Top-Center Esports Scoreboard (First to 3 Wins)
-            DrawTopCenterScoreboard();
-
-            // 9. Gambar Round State Transition Banner
-            DrawRoundStateBanner();
-
-            // 10. Gambar Tactical Buy Menu jika tombol 'B' ditekan dan menu aktif
-            if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen)
-            {
-                DrawBuyMenuPanel();
-            }
+            GUI.matrix = prevMatrix;
+            GUI.color = prevColor;
         }
 
         #region Render Subsystems
 
         private void DrawFloatingDamageNumbers()
         {
-            Camera cam = Camera.main;
+            Camera cam = _cachedMainCamera;
             if (cam == null) return;
 
-            foreach (var popup in _activePopups)
+            for (int i = 0; i < _activePopups.Count; i++)
             {
+                DamagePopup popup = _activePopups[i];
                 Vector3 screenPoint = cam.WorldToScreenPoint(popup.WorldPos);
                 if (screenPoint.z <= 0.4f) continue; // Di belakang kamera
 
@@ -529,7 +732,7 @@ namespace FPSFramework.Player
                 _damageTextStyle.fontSize = fontSize;
                 _damageTextStyle.fontStyle = popup.IsHeadshot ? FontStyle.Bold : FontStyle.Normal;
 
-                Vector2 size = _damageTextStyle.CalcSize(new GUIContent(popup.Text));
+                Vector2 size = _damageTextStyle.CalcSize(popup.Content);
                 Rect rect = new Rect(screenX - size.x / 2f, screenY - size.y / 2f, size.x, size.y);
 
                 DrawOutlineText(rect, popup.Text, _damageTextStyle, col, new Color(0f, 0f, 0f, alpha * 0.8f), 1.5f);
@@ -569,7 +772,7 @@ namespace FPSFramework.Player
             GUI.Label(new Rect(x + 14f, y + 8f, 80f, 20f), "HEALTH", _hudTitleStyle);
 
             _hudBigNumStyle.normal.textColor = accentCol;
-            GUI.Label(new Rect(x + 14f, y + 24f, 90f, 32f), $"{Mathf.CeilToInt(currentHp)}", _hudBigNumStyle);
+            GUI.Label(new Rect(x + 14f, y + 24f, 90f, 32f), GetIntString(Mathf.CeilToInt(currentHp)), _hudBigNumStyle);
 
             // Horizontal Health Bar Fill
             float barX = x + 105f;
@@ -614,7 +817,7 @@ namespace FPSFramework.Player
             GUI.Label(new Rect(x + 14f, y + 8f, 60f, 20f), "ARMOR", _hudTitleStyle);
 
             _hudBigNumStyle.normal.textColor = armor > 0f ? armorCol : new Color(0.45f, 0.48f, 0.52f);
-            GUI.Label(new Rect(x + 14f, y + 24f, 70f, 32f), $"{Mathf.CeilToInt(armor)}", _hudBigNumStyle);
+            GUI.Label(new Rect(x + 14f, y + 24f, 70f, 32f), GetIntString(Mathf.CeilToInt(armor)), _hudBigNumStyle);
 
             // Horizontal Armor Bar Fill
             float barX = x + 85f;
@@ -635,34 +838,25 @@ namespace FPSFramework.Player
             if (hasHelmet)
             {
                 DrawSolidRect(new Rect(badgeX, badgeY, 40f, 16f), new Color(0.85f, 0.70f, 0.15f, 0.9f));
-                GUIStyle badgeStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 9,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = Color.black }
-                };
-                GUI.Label(new Rect(badgeX, badgeY, 40f, 16f), "HELM", badgeStyle);
+                GUI.Label(new Rect(badgeX, badgeY, 40f, 16f), "HELM", _badgeStyle);
                 badgeX += 44f;
             }
 
             if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.HasDefuseKit)
             {
                 DrawSolidRect(new Rect(badgeX, badgeY, 36f, 16f), new Color(0.2f, 0.8f, 0.4f, 0.9f));
-                GUIStyle kitStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 9,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = Color.black }
-                };
-                GUI.Label(new Rect(badgeX, badgeY, 36f, 16f), "KIT", kitStyle);
+                GUI.Label(new Rect(badgeX, badgeY, 36f, 16f), "KIT", _badgeStyle);
             }
         }
 
         private void DrawCashWidget()
         {
             int cash = FPSEconomyManager.Instance != null ? FPSEconomyManager.Instance.CurrentCash : 800;
+            if (cash != _cachedCashValue)
+            {
+                _cachedCashValue = cash;
+                _cachedCashText = $"${cash:N0}";
+            }
 
             float w = 220f;
             float h = 32f;
@@ -675,79 +869,56 @@ namespace FPSFramework.Player
             // Left accent green neon
             DrawSolidRect(new Rect(x, y, 4f, h), new Color(0.2f, 0.9f, 0.4f));
 
-            GUIStyle cashStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 18,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft,
-                normal = { textColor = new Color(0.25f, 0.95f, 0.45f) }
-            };
-            GUI.Label(new Rect(x + 14f, y + 4f, 120f, 24f), $"${cash:N0}", cashStyle);
+            GUI.Label(new Rect(x + 14f, y + 4f, 120f, 24f), _cachedCashText, _cashStyle);
 
             // Buy Menu Hint button
             if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyPeriodActive)
             {
-                GUIStyle hintStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 10,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleRight,
-                    normal = { textColor = new Color(0.7f, 0.75f, 0.8f) }
-                };
-                GUI.Label(new Rect(x + w - 75f, y + 4f, 65f, 24f), "[B] BUY", hintStyle);
+                GUI.Label(new Rect(x + w - 75f, y + 4f, 65f, 24f), "[B] BUY", _buyHintStyle);
             }
         }
 
-        private void DrawBuyMenuPanel()
+        private void DrawBuyMenuPanel(Event e, bool isRepaint)
         {
             FPSEconomyManager eco = FPSEconomyManager.Instance;
             if (eco == null) return;
+
+            bool isMouseEvent = e.type == EventType.MouseDown || e.type == EventType.MouseUp;
+            if (!isRepaint && !isMouseEvent) return;
 
             float panelW = 760f;
             float panelH = 470f;
             float panelX = (Screen.width - panelW) * 0.5f;
             float panelY = (Screen.height - panelH) * 0.5f;
 
-            // Dim background overlay
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.65f));
-
-            // Main Window Panel
-            DrawSolidRect(new Rect(panelX, panelY, panelW, panelH), new Color(0.09f, 0.11f, 0.14f, 0.96f));
-            DrawBorder(new Rect(panelX, panelY, panelW, panelH), new Color(0.25f, 0.75f, 0.95f, 0.85f), 2f);
-
-            // Header Bar
-            DrawSolidRect(new Rect(panelX, panelY, panelW, 52f), new Color(0.06f, 0.07f, 0.09f, 1f));
-            DrawSolidRect(new Rect(panelX, panelY + 50f, panelW, 2f), new Color(0.25f, 0.75f, 0.95f, 0.6f));
-
-            GUIStyle titleStyle = new GUIStyle(GUI.skin.label)
+            if (isRepaint)
             {
-                fontSize = 18,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft,
-                normal = { textColor = Color.white }
-            };
-            GUI.Label(new Rect(panelX + 20f, panelY + 14f, 320f, 28f), "TACTICAL REQUISITION / BUY MENU", titleStyle);
+                // Dim background overlay
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.65f));
 
-            // Timer & Saldo
-            GUIStyle infoStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 13,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleRight,
-                normal = { textColor = new Color(0.25f, 0.95f, 0.45f) }
-            };
-            GUI.Label(new Rect(panelX + panelW - 320f, panelY + 14f, 300f, 28f), $"BUY TIME: {Mathf.CeilToInt(eco.BuyTimeRemaining)}s   |   CASH: ${eco.CurrentCash:N0}", infoStyle);
+                // Main Window Panel
+                DrawSolidRect(new Rect(panelX, panelY, panelW, panelH), new Color(0.09f, 0.11f, 0.14f, 0.96f));
+                DrawBorder(new Rect(panelX, panelY, panelW, panelH), new Color(0.25f, 0.75f, 0.95f, 0.85f), 2f);
 
-            // Footer bar
-            DrawSolidRect(new Rect(panelX, panelY + panelH - 36f, panelW, 36f), new Color(0.06f, 0.07f, 0.09f, 1f));
-            GUIStyle footerStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Normal,
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = new Color(0.6f, 0.65f, 0.7f) }
-            };
-            GUI.Label(new Rect(panelX, panelY + panelH - 32f, panelW, 28f), "PRESS [B] OR [ESC] TO CLOSE BUY MENU", footerStyle);
+                // Header Bar
+                DrawSolidRect(new Rect(panelX, panelY, panelW, 52f), new Color(0.06f, 0.07f, 0.09f, 1f));
+                DrawSolidRect(new Rect(panelX, panelY + 50f, panelW, 2f), new Color(0.25f, 0.75f, 0.95f, 0.6f));
+
+                GUI.Label(new Rect(panelX + 20f, panelY + 14f, 410f, 28f), "TACTICAL REQUISITION / BUY MENU", _buyTitleStyle);
+
+                int buySec = Mathf.CeilToInt(eco.BuyTimeRemaining);
+                if (buySec != _cachedBuyTimeSec || eco.CurrentCash != _cachedBuyCash)
+                {
+                    _cachedBuyTimeSec = buySec;
+                    _cachedBuyCash = eco.CurrentCash;
+                    _cachedBuyHeaderText = $"BUY TIME: {buySec}s   |   CASH: ${eco.CurrentCash:N0}";
+                }
+                GUI.Label(new Rect(panelX + panelW - 310f, panelY + 14f, 290f, 28f), _cachedBuyHeaderText, _buyInfoStyle);
+
+                // Footer bar
+                DrawSolidRect(new Rect(panelX, panelY + panelH - 36f, panelW, 36f), new Color(0.06f, 0.07f, 0.09f, 1f));
+                GUI.Label(new Rect(panelX, panelY + panelH - 32f, panelW, 28f), "PRESS [B] OR [ESC] TO CLOSE BUY MENU", _buyFooterStyle);
+            }
 
             // Content Columns: 3 Columns
             float colW = 230f;
@@ -756,128 +927,141 @@ namespace FPSFramework.Player
             float startY = panelY + 65f;
 
             // Kolom 1: GEAR & DEFENSE
-            DrawBuyCategoryColumn(startX, startY, colW, "EQUIPMENT & DEFENSE");
-            DrawBuyItemButton(startX, startY + 30f, colW, 70f, "KEVLAR VEST", "$650", "Body damage reduction 50%",
-                eco.CurrentCash >= 650 && (_playerHealth == null || _playerHealth.CurrentArmor < 100f),
-                _playerHealth != null && _playerHealth.CurrentArmor >= 100f && !_playerHealth.HasHelmet,
-                () => eco.TryBuyKevlarVest());
+            if (isRepaint) DrawBuyCategoryColumn(startX, startY, colW, "EQUIPMENT & DEFENSE");
+            if (DrawBuyItemButton(e, isRepaint, 0, startX, startY + 30f, colW, 70f, "KEVLAR VEST", "$650", "Body damage reduction 65%",
+                eco.CurrentCash >= FPSEconomyManager.CostKevlarVest && (_playerHealth == null || _playerHealth.CurrentArmor < 100f),
+                _playerHealth != null && _playerHealth.CurrentArmor >= 100f && !_playerHealth.HasHelmet, "OWNED"))
+            {
+                eco.TryBuyKevlarVest();
+            }
 
-            DrawBuyItemButton(startX, startY + 108f, colW, 70f, "KEVLAR + HELMET", "$1,000", "Headshot lethal defense 50%",
-                eco.CurrentCash >= 1000 && (_playerHealth == null || !_playerHealth.HasHelmet || _playerHealth.CurrentArmor < 100f),
-                _playerHealth != null && _playerHealth.HasHelmet && _playerHealth.CurrentArmor >= 100f,
-                () => eco.TryBuyFullKevlarAndHelmet());
+            if (DrawBuyItemButton(e, isRepaint, 1, startX, startY + 108f, colW, 70f, "KEVLAR + HELMET", "$1,000", "65% body / 70% helmet mitigation",
+                eco.CurrentCash >= FPSEconomyManager.CostFullKevlarHelmet && (_playerHealth == null || !_playerHealth.HasHelmet || _playerHealth.CurrentArmor < 100f),
+                _playerHealth != null && _playerHealth.HasHelmet && _playerHealth.CurrentArmor >= 100f, "OWNED"))
+            {
+                eco.TryBuyFullKevlarAndHelmet();
+            }
 
-            DrawBuyItemButton(startX, startY + 186f, colW, 70f, "HELMET UPGRADE", "$350", "Upgrade existing Kevlar with Helmet",
-                eco.CurrentCash >= 350 && (_playerHealth != null && _playerHealth.CurrentArmor > 0f && !_playerHealth.HasHelmet),
-                _playerHealth != null && _playerHealth.HasHelmet,
-                () => eco.TryBuyHelmetOnly());
+            if (DrawBuyItemButton(e, isRepaint, 2, startX, startY + 186f, colW, 70f, "HELMET UPGRADE", "$350", "Upgrade existing Kevlar with Helmet",
+                eco.CurrentCash >= FPSEconomyManager.CostHelmet && (_playerHealth != null && _playerHealth.CurrentArmor > 0f && !_playerHealth.HasHelmet),
+                _playerHealth != null && _playerHealth.HasHelmet, "OWNED"))
+            {
+                eco.TryBuyHelmetOnly();
+            }
 
-            DrawBuyItemButton(startX, startY + 264f, colW, 70f, "DEFUSE KIT", "$400", "Cuts bomb defuse time 10s -> 5s",
-                eco.CurrentCash >= 400 && !eco.HasDefuseKit,
-                eco.HasDefuseKit,
-                () => eco.TryBuyDefuseKit());
+            if (DrawBuyItemButton(e, isRepaint, 3, startX, startY + 264f, colW, 70f, "DEFUSE KIT", "$400", "Cuts bomb defuse time 10s -> 5s",
+                eco.CurrentCash >= FPSEconomyManager.CostDefuseKit && !eco.HasDefuseKit,
+                eco.HasDefuseKit, "OWNED"))
+            {
+                eco.TryBuyDefuseKit();
+            }
 
             // Kolom 2: WEAPONS (PRIMARY FIREARMS)
             float col2X = startX + colW + colGap;
-            DrawBuyCategoryColumn(col2X, startY, colW, "PRIMARY FIREARMS");
+            if (isRepaint) DrawBuyCategoryColumn(col2X, startY, colW, "PRIMARY FIREARMS");
 
-            bool isHoldingSMG = (FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.CurrentPrimaryType == FPSWeaponManager.PrimaryWeaponType.Rifle);
-            bool isHoldingAWP = (FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.CurrentPrimaryType == FPSWeaponManager.PrimaryWeaponType.Sniper);
+            FPSWeaponManager wm = FPSWeaponManager.Instance;
+            bool isHoldingSMG = wm != null && wm.CurrentPrimaryType == FPSWeaponManager.PrimaryWeaponType.Rifle;
+            bool isHoldingAWP = wm != null && wm.CurrentPrimaryType == FPSWeaponManager.PrimaryWeaponType.Sniper;
 
-            DrawBuyItemButton(col2X, startY + 30f, colW, 70f, "SMG-K TACTICAL", "$1,500", "Full-auto Submachine Gun (30/90)",
+            if (DrawBuyItemButton(e, isRepaint, 4, col2X, startY + 30f, colW, 70f, "SMG-K TACTICAL", "$1,500", "Full-auto Submachine Gun (30/90)",
                 eco.CurrentCash >= FPSEconomyManager.CostSMGK && !isHoldingSMG,
-                isHoldingSMG,
-                () => eco.TryBuySMGK());
+                isHoldingSMG, "OWNED"))
+            {
+                eco.TryBuySMGK();
+            }
 
-            DrawBuyItemButton(col2X, startY + 108f, colW, 70f, "AWP MAGNUM SNIPER", "$4,750", "1-Shot Fatal Bolt-Action (5/30)",
+            if (DrawBuyItemButton(e, isRepaint, 5, col2X, startY + 108f, colW, 70f, "AWP MAGNUM SNIPER", "$4,750", "1-Shot Fatal Bolt-Action (5/30)",
                 eco.CurrentCash >= FPSEconomyManager.CostAWP && !isHoldingAWP,
-                isHoldingAWP,
-                () => eco.TryBuyAWP());
+                isHoldingAWP, "OWNED"))
+            {
+                eco.TryBuyAWP();
+            }
 
             int ammoCost = isHoldingAWP ? FPSEconomyManager.CostAWPAmmo : FPSEconomyManager.CostSMGAmmo;
             string ammoName = isHoldingAWP ? "AWP AMMO REFILL" : "SMG AMMO REFILL";
-            DrawBuyItemButton(col2X, startY + 186f, colW, 70f, ammoName, $"${ammoCost}", "Refill primary reserve ammo",
-                eco.CurrentCash >= ammoCost,
-                false,
-                () => { if (isHoldingAWP) eco.TryBuyAWPAmmo(); else eco.TryBuySMGAmmo(); });
+            string ammoPriceText = isHoldingAWP ? "$300" : "$200";
+            FPSWeapon primaryWeapon = wm != null ? (isHoldingAWP ? wm.SniperGun : wm.RifleGun) : null;
+            bool primaryAmmoFull = primaryWeapon != null && primaryWeapon.IsAmmoFull();
+            if (DrawBuyItemButton(e, isRepaint, 6, col2X, startY + 186f, colW, 70f, ammoName, ammoPriceText, "Refill primary reserve ammo",
+                eco.CurrentCash >= ammoCost && !primaryAmmoFull,
+                primaryAmmoFull, "FULL"))
+            {
+                if (isHoldingAWP) eco.TryBuyAWPAmmo();
+                else eco.TryBuySMGAmmo();
+            }
 
             // Kolom 3: GRENADES
             float col3X = col2X + colW + colGap;
-            DrawBuyCategoryColumn(col3X, startY, colW, "TACTICAL GRENADES");
-            int nadeCount = FPSWeaponManager.Instance != null ? FPSWeaponManager.Instance.GrenadeCount : 0;
-            DrawBuyItemButton(col3X, startY + 30f, colW, 70f, "FRAG GRENADE", "$300", $"High explosive blast radius ({nadeCount}/1)",
-                eco.CurrentCash >= 300 && nadeCount < 1,
-                nadeCount >= 1,
-                () => eco.TryBuyFragGrenade());
+            if (isRepaint) DrawBuyCategoryColumn(col3X, startY, colW, "TACTICAL GRENADES");
+            int nadeCount = wm != null ? wm.GrenadeCount : 0;
+            if (nadeCount != _cachedFragCount)
+            {
+                _cachedFragCount = nadeCount;
+                _cachedFragDescText = $"High explosive blast radius ({nadeCount}/1)";
+            }
+            if (DrawBuyItemButton(e, isRepaint, 7, col3X, startY + 30f, colW, 70f, "FRAG GRENADE", "$300", _cachedFragDescText,
+                eco.CurrentCash >= FPSEconomyManager.CostFragGrenade && nadeCount < 1,
+                nadeCount >= 1, "OWNED"))
+            {
+                eco.TryBuyFragGrenade();
+            }
+
+            // Bersihkan pressed state bila MouseUp terjadi di luar tombol mana pun
+            if (e.type == EventType.MouseUp && e.button == 0)
+            {
+                _pressedBuyButtonId = -1;
+            }
         }
 
         private void DrawBuyCategoryColumn(float x, float y, float w, string title)
         {
             DrawSolidRect(new Rect(x, y, w, 22f), new Color(0.14f, 0.16f, 0.20f, 0.9f));
-            GUIStyle catStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleCenter,
-                normal = { textColor = new Color(0.25f, 0.75f, 0.95f) }
-            };
-            GUI.Label(new Rect(x, y, w, 22f), title, catStyle);
+            GUI.Label(new Rect(x, y, w, 22f), title, _buyCatStyle);
         }
 
-        private void DrawBuyItemButton(float x, float y, float w, float h, string itemName, string price, string desc, bool canAfford, bool isOwned, System.Action onBuy)
+        private bool DrawBuyItemButton(Event e, bool isRepaint, int buttonId, float x, float y, float w, float h, string itemName, string price, string desc, bool canAfford, bool isOwned, string ownedLabel)
         {
             Rect btnRect = new Rect(x, y, w, h);
-            bool hover = btnRect.Contains(Event.current.mousePosition);
+            bool hover = btnRect.Contains(e.mousePosition);
 
-            Color bgColor = isOwned ? new Color(0.08f, 0.14f, 0.12f, 0.9f) :
-                            (canAfford ? (hover ? new Color(0.18f, 0.22f, 0.28f, 0.95f) : new Color(0.12f, 0.14f, 0.18f, 0.9f))
-                                       : new Color(0.10f, 0.10f, 0.12f, 0.7f));
-
-            DrawSolidRect(btnRect, bgColor);
-            Color borderColor = isOwned ? new Color(0.2f, 0.8f, 0.4f, 0.8f) :
-                                (canAfford ? (hover ? new Color(0.25f, 0.75f, 0.95f, 1f) : new Color(0.3f, 0.35f, 0.42f, 0.7f))
-                                           : new Color(0.2f, 0.22f, 0.25f, 0.5f));
-            DrawBorder(btnRect, borderColor, hover ? 1.5f : 1f);
-
-            // Title
-            GUIStyle nameStyle = new GUIStyle(GUI.skin.label)
+            if (isRepaint)
             {
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleLeft,
-                normal = { textColor = canAfford || isOwned ? Color.white : new Color(0.5f, 0.55f, 0.6f) }
-            };
-            GUI.Label(new Rect(x + 10f, y + 8f, w - 80f, 18f), itemName, nameStyle);
+                Color bgColor = isOwned ? new Color(0.08f, 0.14f, 0.12f, 0.9f) :
+                                (canAfford ? (hover ? new Color(0.18f, 0.22f, 0.28f, 0.95f) : new Color(0.12f, 0.14f, 0.18f, 0.9f))
+                                           : new Color(0.10f, 0.10f, 0.12f, 0.7f));
 
-            // Price / Owned Badge
-            GUIStyle priceStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                alignment = TextAnchor.MiddleRight,
-                normal = { textColor = isOwned ? new Color(0.2f, 0.9f, 0.4f) : (canAfford ? new Color(0.25f, 0.95f, 0.45f) : new Color(0.9f, 0.3f, 0.3f)) }
-            };
-            GUI.Label(new Rect(x + w - 75f, y + 8f, 65f, 18f), isOwned ? "OWNED" : price, priceStyle);
+                DrawSolidRect(btnRect, bgColor);
+                Color borderColor = isOwned ? new Color(0.2f, 0.8f, 0.4f, 0.8f) :
+                                    (canAfford ? (hover ? new Color(0.25f, 0.75f, 0.95f, 1f) : new Color(0.3f, 0.35f, 0.42f, 0.7f))
+                                               : new Color(0.2f, 0.22f, 0.25f, 0.5f));
+                DrawBorder(btnRect, borderColor, hover ? 1.5f : 1f);
 
-            // Description
-            GUIStyle descStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 10,
-                fontStyle = FontStyle.Normal,
-                alignment = TextAnchor.UpperLeft,
-                normal = { textColor = new Color(0.6f, 0.65f, 0.72f) }
-            };
-            GUI.Label(new Rect(x + 10f, y + 28f, w - 20f, 36f), desc, descStyle);
+                _buyItemNameStyle.normal.textColor = canAfford || isOwned ? Color.white : new Color(0.5f, 0.55f, 0.6f);
+                GUI.Label(new Rect(x + 10f, y + 8f, w - 80f, 18f), itemName, _buyItemNameStyle);
 
-            // Click detection
-            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && btnRect.Contains(Event.current.mousePosition))
-            {
-                if (canAfford && !isOwned)
-                {
-                    onBuy?.Invoke();
-                }
-                Event.current.Use();
+                _buyItemPriceStyle.normal.textColor = isOwned ? new Color(0.2f, 0.9f, 0.4f) : (canAfford ? new Color(0.25f, 0.95f, 0.45f) : new Color(0.9f, 0.3f, 0.3f));
+                GUI.Label(new Rect(x + w - 75f, y + 8f, 65f, 18f), isOwned ? ownedLabel : price, _buyItemPriceStyle);
+
+                GUI.Label(new Rect(x + 10f, y + 28f, w - 20f, 36f), desc, _buyItemDescStyle);
+                return false;
             }
+
+            if (e.type == EventType.MouseDown && e.button == 0 && hover)
+            {
+                _pressedBuyButtonId = (canAfford && !isOwned) ? buttonId : -1;
+                e.Use();
+                return false;
+            }
+
+            if (e.type == EventType.MouseUp && e.button == 0 && _pressedBuyButtonId == buttonId)
+            {
+                _pressedBuyButtonId = -1;
+                e.Use();
+                return hover && canAfford && !isOwned;
+            }
+
+            return false;
         }
 
         private void DrawDamageFlashVignette()
@@ -907,18 +1091,17 @@ namespace FPSFramework.Player
 
             // Jika membawa C4 (T side), tampilkan 5 slot; untuk CT default 4 slot
             bool showC4 = wm.HasC4;
+            bool isSniperPrimary = wm.CurrentPrimaryType == FPSWeaponManager.PrimaryWeaponType.Sniper;
             int count = showC4 ? 5 : 4;
             float totalW = (slotW * count) + (spacing * (count - 1));
             float startX = Screen.width - totalW - 30f;
             float startY = Screen.height - 64f - 30f - slotH - 8f;
 
             string[] slotLabels = showC4
-                ? new string[] { "1 SMG", "2 PSTL", "3 KNIF", "4 NADE", "5 C4" }
-                : new string[] { "1 SMG", "2 PSTL", "3 KNIF", "4 NADE" };
+                ? (isSniperPrimary ? _slotLabels5Awp : _slotLabels5Rifle)
+                : (isSniperPrimary ? _slotLabels4Awp : _slotLabels4Rifle);
 
-            WeaponSlot[] slots = showC4
-                ? new WeaponSlot[] { WeaponSlot.Primary, WeaponSlot.Secondary, WeaponSlot.Melee, WeaponSlot.Grenade, WeaponSlot.C4 }
-                : new WeaponSlot[] { WeaponSlot.Primary, WeaponSlot.Secondary, WeaponSlot.Melee, WeaponSlot.Grenade };
+            WeaponSlot[] slots = showC4 ? _slots5 : _slots4;
 
             for (int i = 0; i < count; i++)
             {
@@ -941,10 +1124,8 @@ namespace FPSFramework.Player
                 DrawSolidRect(slotRect, bgColor);
                 DrawBorder(slotRect, borderColor, isActive ? 1.5f : 1.0f);
 
-                _hudTitleStyle.normal.textColor = txtColor;
-                _hudTitleStyle.alignment = TextAnchor.MiddleCenter;
-                GUI.Label(slotRect, slotLabels[i], _hudTitleStyle);
-                _hudTitleStyle.alignment = TextAnchor.MiddleLeft;
+                _hudTitleCenterStyle.normal.textColor = txtColor;
+                GUI.Label(slotRect, slotLabels[i], _hudTitleCenterStyle);
             }
         }
 
@@ -991,7 +1172,7 @@ namespace FPSFramework.Player
 
                     int nades = wm.FragGrenades;
                     _hudBigNumStyle.normal.textColor = nades > 0 ? Color.white : new Color(1f, 0.3f, 0.3f);
-                    GUI.Label(new Rect(gx + 14f, gy + 24f, 40f, 34f), $"{nades}", _hudBigNumStyle);
+                    GUI.Label(new Rect(gx + 14f, gy + 24f, 40f, 34f), GetIntString(nades), _hudBigNumStyle);
 
                     _hudSubStyle.normal.textColor = new Color(0.6f, 0.65f, 0.7f);
                     GUI.Label(new Rect(gx + 54f, gy + 33f, 40f, 24f), "/ 1", _hudSubStyle);
@@ -1039,9 +1220,14 @@ namespace FPSFramework.Player
             // Right accent bar
             DrawSolidRect(new Rect(x + w - 4f, y, 4f, h), new Color(0.25f, 0.65f, 1f, 1f));
 
-            // Weapon Name
+            // Weapon Name (cached uppercase)
+            if (curWeapon.WeaponName != _cachedWeaponNameSource)
+            {
+                _cachedWeaponNameSource = curWeapon.WeaponName;
+                _cachedWeaponNameUpper = string.IsNullOrEmpty(curWeapon.WeaponName) ? "" : curWeapon.WeaponName.ToUpper();
+            }
             _hudTitleStyle.normal.textColor = new Color(0.7f, 0.75f, 0.8f);
-            GUI.Label(new Rect(x + 14f, y + 8f, 180f, 20f), curWeapon.WeaponName.ToUpper(), _hudTitleStyle);
+            GUI.Label(new Rect(x + 14f, y + 8f, 180f, 20f), _cachedWeaponNameUpper, _hudTitleStyle);
 
             if (curWeapon.IsReloading)
             {
@@ -1065,8 +1251,9 @@ namespace FPSFramework.Player
             }
             else
             {
-                // Current Ammo Number
-                bool isLowAmmo = curWeapon.CurrentAmmo <= 7;
+                // Low-ammo warning dinamis mengikuti ukuran magazin (<= 25% mag, min 1)
+                int lowAmmoThreshold = Mathf.Max(1, Mathf.CeilToInt(curWeapon.MagazineSize * 0.25f));
+                bool isLowAmmo = curWeapon.CurrentAmmo <= lowAmmoThreshold;
                 Color ammoColor = isLowAmmo ? new Color(1f, 0.3f, 0.3f) : Color.white;
 
                 if (isLowAmmo && Mathf.PingPong(Time.time * 4f, 1f) > 0.5f)
@@ -1075,11 +1262,16 @@ namespace FPSFramework.Player
                 }
 
                 _hudBigNumStyle.normal.textColor = ammoColor;
-                GUI.Label(new Rect(x + 14f, y + 24f, 60f, 34f), $"{curWeapon.CurrentAmmo}", _hudBigNumStyle);
+                GUI.Label(new Rect(x + 14f, y + 24f, 60f, 34f), GetIntString(curWeapon.CurrentAmmo), _hudBigNumStyle);
 
                 // Reserve Ammo
+                if (curWeapon.ReserveAmmo != _cachedReserveAmmoValue)
+                {
+                    _cachedReserveAmmoValue = curWeapon.ReserveAmmo;
+                    _cachedReserveAmmoText = $"/ {curWeapon.ReserveAmmo}";
+                }
                 _hudSubStyle.normal.textColor = new Color(0.6f, 0.65f, 0.7f);
-                GUI.Label(new Rect(x + 76f, y + 33f, 70f, 24f), $"/ {curWeapon.ReserveAmmo}", _hudSubStyle);
+                GUI.Label(new Rect(x + 76f, y + 33f, 70f, 24f), _cachedReserveAmmoText, _hudSubStyle);
 
                 // Low Ammo Prompt
                 if (isLowAmmo && curWeapon.CurrentAmmo > 0)
@@ -1099,35 +1291,24 @@ namespace FPSFramework.Player
         {
             if (PlantedC4.ActiveC4 == null)
             {
-                // Cek jika ada bom C4 yang terjatuh di dekat pemain (Defend Dropped Bomb reminder)
-                GameObject dropped = GameObject.Find("Dropped_C4_Dynamite");
-                if (dropped != null)
+                // Referensi statik dari EnemyHumanoidAI (tanpa GameObject.Find) & jarak ter-cache di Update()
+                if (_isNearDroppedC4)
                 {
-                    Camera c = Camera.main;
-                    if (c != null && Vector3.Distance(c.transform.position, dropped.transform.position) <= 12f)
-                    {
-                        float pw = 300f;
-                        float ph = 28f;
-                        float px = (Screen.width - pw) * 0.5f;
-                        float py = Screen.height * 0.65f;
+                    float pw = 300f;
+                    float ph = 28f;
+                    float px = (Screen.width - pw) * 0.5f;
+                    float py = Screen.height * 0.65f;
 
-                        DrawSolidRect(new Rect(px, py, pw, ph), new Color(0.15f, 0.05f, 0.05f, 0.85f));
-                        DrawBorder(new Rect(px, py, pw, ph), new Color(1.0f, 0.3f, 0.3f, 0.8f), 1.0f);
+                    DrawSolidRect(new Rect(px, py, pw, ph), new Color(0.15f, 0.05f, 0.05f, 0.85f));
+                    DrawBorder(new Rect(px, py, pw, ph), new Color(1.0f, 0.3f, 0.3f, 0.8f), 1.0f);
 
-                        _hudTitleStyle.normal.textColor = new Color(1.0f, 0.4f, 0.4f);
-                        _hudTitleStyle.alignment = TextAnchor.MiddleCenter;
-                        GUI.Label(new Rect(px, py, pw, ph), "[!] BOMB DROPPED - GUARD THE C4", _hudTitleStyle);
-                        _hudTitleStyle.alignment = TextAnchor.MiddleLeft;
-                    }
+                    _hudTitleCenterStyle.normal.textColor = new Color(1.0f, 0.4f, 0.4f);
+                    GUI.Label(new Rect(px, py, pw, ph), "[!] BOMB DROPPED - GUARD THE C4", _hudTitleCenterStyle);
                 }
                 return;
             }
 
             PlantedC4 c4 = PlantedC4.ActiveC4;
-            Camera cam = Camera.main;
-            if (cam == null) return;
-
-            float dist = Vector3.Distance(cam.transform.position, c4.transform.position);
 
             if (c4.IsBeingDefused)
             {
@@ -1144,13 +1325,19 @@ namespace FPSFramework.Player
                 float targetTime = c4.RequiredDefuseTime;
                 float progressRatio = Mathf.Clamp01(c4.CurrentDefuseProgress / Mathf.Max(0.1f, targetTime));
                 float timeLeft = Mathf.Max(0f, targetTime - c4.CurrentDefuseProgress);
+                int tenths = Mathf.RoundToInt(timeLeft * 10f);
+                if (tenths != _cachedDefuseTenths)
+                {
+                    _cachedDefuseTenths = tenths;
+                    _cachedDefuseTimeText = $"{tenths * 0.1f:F1}s";
+                }
 
                 bool hasKit = (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.HasDefuseKit);
                 string defuseLabel = hasKit ? "DEFUSING WITH KIT [E] ..." : "DEFUSING WITHOUT KIT [E] ...";
 
                 GUI.Label(new Rect(bx + 14f, by + 6f, 230f, 18f), defuseLabel, _hudTitleStyle);
                 _hudSubStyle.normal.textColor = Color.white;
-                GUI.Label(new Rect(bx + bw - 60f, by + 6f, 50f, 18f), $"{timeLeft:F1}s", _hudSubStyle);
+                GUI.Label(new Rect(bx + bw - 60f, by + 6f, 50f, 18f), _cachedDefuseTimeText, _hudSubStyle);
 
                 // Progress Bar
                 float barX = bx + 14f;
@@ -1161,7 +1348,7 @@ namespace FPSFramework.Player
                 DrawSolidRect(new Rect(barX, barY, barW, barH), new Color(0.12f, 0.18f, 0.24f, 1f));
                 DrawSolidRect(new Rect(barX, barY, barW * progressRatio, barH), new Color(0.0f, 0.95f, 1.0f, 1f));
             }
-            else if (dist <= 2.8f)
+            else if (_plantedC4Distance <= 2.8f)
             {
                 // Prompt Defuse jika pemain berada di dekat bom
                 float pw = 240f;
@@ -1172,20 +1359,21 @@ namespace FPSFramework.Player
                 DrawSolidRect(new Rect(px, py, pw, ph), new Color(0.06f, 0.08f, 0.1f, 0.88f));
                 DrawBorder(new Rect(px, py, pw, ph), new Color(0.0f, 0.85f, 1.0f, 0.7f), 1.2f);
 
-                _hudTitleStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
-                _hudTitleStyle.alignment = TextAnchor.MiddleCenter;
-                GUI.Label(new Rect(px, py, pw, ph), "[ HOLD E TO DEFUSE BOMB ]", _hudTitleStyle);
-                _hudTitleStyle.alignment = TextAnchor.MiddleLeft;
+                _hudTitleCenterStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
+                GUI.Label(new Rect(px, py, pw, ph), "[ HOLD E TO DEFUSE BOMB ]", _hudTitleCenterStyle);
             }
         }
 
         private void DrawEliminationBanner()
         {
             float alpha = Mathf.Clamp01(_bannerTimer / 0.5f);
-            float w = 340f;
+            float w = 360f;
             float h = 42f;
             float x = (Screen.width - w) / 2f;
-            float y = 50f;
+
+            // Posisikan di bawah Scoreboard (y=16..62) dan di bawah Banner FreezeTime jika aktif (y=74..124)
+            TacticalRoundManager rm = TacticalRoundManager.Instance;
+            float y = (rm != null && rm.State == RoundState.FreezeTime) ? 132f : 74f;
 
             Color bgColor = new Color(0.08f, 0.09f, 0.12f, 0.9f * alpha);
             Color borderColor = _bannerIsHeadshot 
@@ -1196,7 +1384,7 @@ namespace FPSFramework.Player
             DrawBorder(new Rect(x, y, w, h), borderColor, 1.5f);
 
             _bannerStyle.normal.textColor = borderColor;
-            GUI.Label(new Rect(x, y, w, h), $"[ {_bannerText} ]", _bannerStyle);
+            GUI.Label(new Rect(x, y, w, h), _cachedBannerLabel, _bannerStyle);
         }
 
         private void DrawCrosshairAndHitmarker()
@@ -1213,47 +1401,10 @@ namespace FPSFramework.Player
                 return;
             }
 
-            float inaccuracy = movementController != null ? movementController.InaccuracyModifier : 0f;
-            float totalSpread = inaccuracy;
-
-            if (curWeapon != null)
-            {
-                totalSpread += (curWeapon.CurrentSpread * 15f) + (curWeapon.BurstBulletIndex * 0.035f);
-            }
-
-            float baseGap = 6f;
-            float targetGap = baseGap + (totalSpread * 22f);
-            _smoothCrosshairGap = Mathf.Lerp(_smoothCrosshairGap, targetGap, Time.deltaTime * 22f);
+            float totalSpread = _cachedCrosshairTotalSpread;
             float gap = _smoothCrosshairGap;
             float length = 10f;
             float thickness = 2f;
-
-            Vector2 targetCrosshairPos = new Vector2(Screen.width / 2f, Screen.height / 2f);
-
-            if (followRecoil && curWeapon != null)
-            {
-                Camera cam = Camera.main;
-                if (cam != null)
-                {
-                    Vector3 worldAimPoint = curWeapon.GetCurrentRecoilAimPoint(30f);
-                    Vector3 screenPoint = cam.WorldToScreenPoint(worldAimPoint);
-
-                    if (screenPoint.z > 0f)
-                    {
-                        targetCrosshairPos = new Vector2(screenPoint.x, Screen.height - screenPoint.y);
-                    }
-                }
-            }
-
-            if (!_isCrosshairInitialized)
-            {
-                _smoothCrosshairScreenPos = targetCrosshairPos;
-                _isCrosshairInitialized = true;
-            }
-            else
-            {
-                _smoothCrosshairScreenPos = Vector2.Lerp(_smoothCrosshairScreenPos, targetCrosshairPos, Time.deltaTime * followRecoilSnappiness);
-            }
 
             float cx = _smoothCrosshairScreenPos.x;
             float cy = _smoothCrosshairScreenPos.y;
@@ -1368,10 +1519,9 @@ namespace FPSFramework.Player
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(cx - radius, cy - radius, diameter, diameter), _scopeApertureTexture);
 
-            // Cek apakah pemain bergerak untuk jitter / blur efek garis bidik
-            float moveInacc = movementController != null ? movementController.InaccuracyModifier : 0f;
-            bool isMoving = moveInacc > 0.04f;
-            float jitter = isMoving ? Random.Range(-1.5f, 1.5f) : 0f;
+            // Status gerak & jitter teropong dihitung di Update() agar OnGUI murni Repaint
+            bool isMoving = _cachedScopeIsMoving;
+            float jitter = _cachedScopeJitter;
 
             // 3. Gambar Garis Silang Crosshair Hitam Tipis Sniper ala CS2
             Color lineCol = isMoving ? new Color(0.12f, 0.12f, 0.12f, 0.75f) : new Color(0.04f, 0.04f, 0.04f, 0.95f);
@@ -1389,11 +1539,10 @@ namespace FPSFramework.Player
 
             // 4. Mil-dot Hash Marks (Tanda batas jarak taktis)
             GUI.color = new Color(0.08f, 0.08f, 0.08f, 0.85f);
-            float[] tickRatios = { 0.2f, 0.4f, 0.6f, 0.8f };
             float tickLen = 6f;
-            foreach (float r in tickRatios)
+            for (int i = 0; i < _scopeTickRatios.Length; i++)
             {
-                float d = radius * r;
+                float d = radius * _scopeTickRatios[i];
                 // Horizontal ticks
                 GUI.DrawTexture(new Rect(cx - d - 0.5f, cy - tickLen / 2f, 1f, tickLen), _pixelTex);
                 GUI.DrawTexture(new Rect(cx + d - 0.5f, cy - tickLen / 2f, 1f, tickLen), _pixelTex);
@@ -1402,38 +1551,32 @@ namespace FPSFramework.Player
                 GUI.DrawTexture(new Rect(cx - tickLen / 2f, cy + d - 0.5f, tickLen, 1f), _pixelTex);
             }
 
-            // 5. Telemetri Taktis di Dalam Teropong
-            string zoomText = sniper.CurrentScopeStage == SniperScopeStage.Zoom2 ? "MAG: 2.5x [MAX]" : "MAG: 1.0x [WIDE]";
-            GUIStyle textStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
-                normal = { textColor = new Color(0.2f, 0.75f, 0.9f, 0.8f) }
-            };
+            // Pulihkan GUI.color ke putih sebelum menggambar teks telemetri agar tidak dikali warna gelap hash-mark
+            GUI.color = Color.white;
 
-            GUI.Label(new Rect(cx - radius + 20f, cy - radius + 20f, 160f, 24f), zoomText, textStyle);
-            GUI.Label(new Rect(cx + radius - 150f, cy - radius + 20f, 140f, 24f), "CALIBER: .338 MAG", textStyle);
+            // 5. Telemetri Taktis di Dalam Teropong (Magnifikasi dinamis dari DefaultFov / activeFov)
+            float actualMag = sniper.CurrentScopeMagnification;
+            int magTenths = Mathf.RoundToInt(actualMag * 10f);
+            if (sniper.CurrentScopeStage != _cachedScopeStage || magTenths != _cachedScopeMagTenths)
+            {
+                _cachedScopeStage = sniper.CurrentScopeStage;
+                _cachedScopeMagTenths = magTenths;
+                string stageTag = sniper.CurrentScopeStage == SniperScopeStage.Zoom2 ? "MAX" : "WIDE";
+                _cachedScopeZoomText = $"MAG: {magTenths * 0.1f:F1}x [{stageTag}]";
+            }
+
+            GUI.Label(new Rect(cx - radius + 20f, cy - radius + 20f, 160f, 24f), _cachedScopeZoomText, _scopeInfoStyle);
+            GUI.Label(new Rect(cx + radius - 150f, cy - radius + 20f, 140f, 24f), "CALIBER: .338 MAG", _scopeInfoStyle);
 
             if (isMoving)
             {
-                GUIStyle warningStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 11,
-                    fontStyle = FontStyle.Bold,
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = new Color(1f, 0.25f, 0.25f, 0.9f) }
-                };
-                GUI.Label(new Rect(cx - 100f, cy + radius - 40f, 200f, 24f), "[MOVING - SPREAD ACTIVE]", warningStyle);
+                _scopeStatusStyle.normal.textColor = new Color(1f, 0.25f, 0.25f, 0.9f);
+                GUI.Label(new Rect(cx - 110f, cy + radius - 40f, 220f, 24f), "[MOVING - SPREAD ACTIVE]", _scopeStatusStyle);
             }
             else
             {
-                GUIStyle readyStyle = new GUIStyle(GUI.skin.label)
-                {
-                    fontSize = 11,
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = new Color(0.3f, 0.9f, 0.3f, 0.75f) }
-                };
-                GUI.Label(new Rect(cx - 100f, cy + radius - 40f, 200f, 24f), "PIN-POINT READY", readyStyle);
+                _scopeStatusStyle.normal.textColor = new Color(0.3f, 0.9f, 0.3f, 0.75f);
+                GUI.Label(new Rect(cx - 110f, cy + radius - 40f, 220f, 24f), "PIN-POINT READY", _scopeStatusStyle);
             }
 
             GUI.color = Color.white;
@@ -1443,37 +1586,99 @@ namespace FPSFramework.Player
         {
             if (movementController == null) return;
 
-            Rect boxRect = new Rect(25f, 25f, 280f, 180f);
+            // Posisikan tepat di bawah Radar Tactical agar tidak pernah tumpang tindih
+            float boxX = _radar != null ? _radar.RadarScreenRect.x : 22f;
+            float boxY = _radar != null ? (_radar.RadarScreenRect.yMax + 14f) : 186f;
+            float boxW = 280f;
+            float boxH = 152f;
+
+            Rect boxRect = new Rect(boxX, boxY, boxW, boxH);
             DrawSolidRect(boxRect, new Color(0.05f, 0.05f, 0.07f, 0.88f));
             DrawBorder(boxRect, new Color(0.3f, 0.35f, 0.4f, 0.8f), 1f);
 
-            GUILayout.BeginArea(new Rect(35f, 35f, 260f, 160f));
-            GUILayout.Label("PHYSICS TELEMETRY [F3 to Hide]", _hudTitleStyle);
-            GUILayout.Space(4);
+            float lx = boxX + 12f;
+            float ly = boxY + 10f;
+            float lw = boxW - 24f;
 
-            float speed = movementController.CurrentHorizontalSpeed;
-            GUILayout.Label($"Speed: {speed:F2} m/s (Max: {movementController.TargetMaxSpeed:F1})", _debugStyle);
-            GUILayout.Label($"Grounded: {(movementController.IsGrounded ? "YES" : "NO")}", _debugStyle);
-            GUILayout.Label($"Crouching: {(movementController.IsCrouching ? "YES" : "NO")}", _debugStyle);
-            GUILayout.Label($"Walking (Shift): {(movementController.IsWalking ? "YES" : "NO")}", _debugStyle);
-            GUILayout.Label($"Inaccuracy Mod: {movementController.InaccuracyModifier:F2}x", _debugStyle);
+            _hudTitleStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
+            GUI.Label(new Rect(lx, ly, lw, 18f), "PHYSICS TELEMETRY [F3 to Hide]", _hudTitleStyle);
+            ly += 24f;
 
-            GUILayout.EndArea();
+            int speedHundredths = Mathf.RoundToInt(movementController.CurrentHorizontalSpeed * 100f);
+            int maxSpeedTenths = Mathf.RoundToInt(movementController.TargetMaxSpeed * 10f);
+            if (speedHundredths != _cachedTelSpeedHundredths || maxSpeedTenths != _cachedTelMaxSpeedTenths)
+            {
+                _cachedTelSpeedHundredths = speedHundredths;
+                _cachedTelMaxSpeedTenths = maxSpeedTenths;
+                _cachedTelSpeedText = $"Speed: {speedHundredths * 0.01f:F2} m/s (Max: {maxSpeedTenths * 0.1f:F1})";
+            }
+            GUI.Label(new Rect(lx, ly, lw, 18f), _cachedTelSpeedText, _debugStyle); ly += 20f;
+            GUI.Label(new Rect(lx, ly, lw, 18f), movementController.IsGrounded ? "Grounded: YES" : "Grounded: NO", _debugStyle); ly += 20f;
+            GUI.Label(new Rect(lx, ly, lw, 18f), movementController.IsCrouching ? "Crouching: YES" : "Crouching: NO", _debugStyle); ly += 20f;
+            GUI.Label(new Rect(lx, ly, lw, 18f), movementController.IsWalking ? "Walking (Shift): YES" : "Walking (Shift): NO", _debugStyle); ly += 20f;
+
+            int inaccHundredths = Mathf.RoundToInt(movementController.InaccuracyModifier * 100f);
+            if (inaccHundredths != _cachedTelInaccHundredths)
+            {
+                _cachedTelInaccHundredths = inaccHundredths;
+                _cachedTelInaccText = $"Inaccuracy Mod: {inaccHundredths * 0.01f:F2}x";
+            }
+            GUI.Label(new Rect(lx, ly, lw, 18f), _cachedTelInaccText, _debugStyle);
+        }
+
+        private float GetScoreboardRightEdge()
+        {
+            TacticalRoundManager rm = TacticalRoundManager.Instance;
+            int targetWins = rm != null ? Mathf.Max(1, rm.TargetRoundWins) : 3;
+            float panelWidth = Mathf.Max(380f, 332f + targetWins * 22f);
+            return (Screen.width + panelWidth) * 0.5f;
         }
 
         private void DrawTacticalKillfeed()
         {
             if (_activeKillfeed.Count == 0) return;
 
-            float w = 280f;
-            float h = 26f;
-            float margin = 20f;
-            float baseX = Screen.width - w - margin;
-            float startY = margin;
+            if (!_hsBadgeMeasured)
+            {
+                _measureContent.text = "[HS]";
+                _cachedHsBadgeWidth = _hudTitleStyle.CalcSize(_measureContent).x + 2f;
+                _hsBadgeMeasured = true;
+            }
+
+            const float h = 26f;
+            const float margin = 20f;
+            const float padX = 10f;
+            const float gap = 6f;
+
+            float maxCardW = 0f;
+            for (int i = 0; i < _activeKillfeed.Count; i++)
+            {
+                KillfeedEntry entry = _activeKillfeed[i];
+                if (!entry.SizesMeasured)
+                {
+                    _measureContent.text = entry.Attacker;
+                    entry.AttackerWidth = _hudTitleStyle.CalcSize(_measureContent).x + 2f;
+                    _measureContent.text = entry.WeaponTag;
+                    entry.WeaponWidth = _hudTitleStyle.CalcSize(_measureContent).x + 2f;
+                    _measureContent.text = entry.Victim;
+                    entry.VictimWidth = _hudTitleStyle.CalcSize(_measureContent).x + 2f;
+
+                    float hsBlock = entry.WasHeadshot ? (_cachedHsBadgeWidth + gap) : 0f;
+                    entry.TotalWidth = padX + entry.AttackerWidth + gap + entry.WeaponWidth + gap + hsBlock + entry.VictimWidth + padX;
+                    entry.SizesMeasured = true;
+                }
+                if (entry.TotalWidth > maxCardW) maxCardW = entry.TotalWidth;
+            }
+
+            // Jika layar sempit dan baris terlebar akan menyentuh Scoreboard tengah, turunkan killfeed ke bawahnya
+            float scoreboardRight = GetScoreboardRightEdge();
+            bool wouldOverlapScoreboard = (Screen.width - margin - maxCardW) < (scoreboardRight + 12f);
+            float startY = wouldOverlapScoreboard ? 72f : 16f;
 
             for (int i = 0; i < _activeKillfeed.Count; i++)
             {
                 KillfeedEntry entry = _activeKillfeed[i];
+                float cardW = entry.TotalWidth;
                 float y = startY + (i * 32f);
 
                 // Slide-in animasi dari kanan
@@ -1482,7 +1687,7 @@ namespace FPSFramework.Player
                 {
                     slideOffset = (entry.SlideTimer / 0.22f) * 60f;
                 }
-                float x = baseX + slideOffset;
+                float x = Screen.width - cardW - margin + slideOffset;
 
                 // Alpha fade out saat sisa waktu < 0.6 detik
                 float alpha = 1f;
@@ -1491,7 +1696,7 @@ namespace FPSFramework.Player
                     alpha = Mathf.Clamp01(entry.RemainingTime / 0.6f);
                 }
 
-                Rect cardRect = new Rect(x, y, w, h);
+                Rect cardRect = new Rect(x, y, cardW, h);
 
                 // Solid dark background
                 DrawSolidRect(cardRect, new Color(0.07f, 0.08f, 0.11f, 0.88f * alpha));
@@ -1500,28 +1705,29 @@ namespace FPSFramework.Player
                 // Left accent bar
                 DrawSolidRect(new Rect(x, y, 3.5f, h), new Color(0.25f, 0.85f, 0.95f, alpha));
 
-                // Attacker (PLAYER)
-                _hudTitleStyle.normal.textColor = new Color(0.35f, 0.90f, 0.98f, alpha);
-                GUI.Label(new Rect(x + 10f, y + 4f, 65f, 18f), entry.Attacker, _hudTitleStyle);
+                float cursorX = x + padX;
 
-                // Weapon badge
-                float weaponX = x + 75f;
+                // Attacker (CT (YOU))
+                _hudTitleStyle.normal.textColor = new Color(0.35f, 0.90f, 0.98f, alpha);
+                GUI.Label(new Rect(cursorX, y + 4f, entry.AttackerWidth, 18f), entry.Attacker, _hudTitleStyle);
+                cursorX += entry.AttackerWidth + gap;
+
+                // Weapon badge (dinamis lebar penuh agar nama panjang seperti AWP MAGNUM SNIPER tidak terpotong)
                 _hudTitleStyle.normal.textColor = new Color(0.85f, 0.88f, 0.92f, 0.85f * alpha);
-                string weaponTag = $"[{entry.Weapon}]";
-                GUI.Label(new Rect(weaponX, y + 4f, 90f, 18f), weaponTag, _hudTitleStyle);
+                GUI.Label(new Rect(cursorX, y + 4f, entry.WeaponWidth, 18f), entry.WeaponTag, _hudTitleStyle);
+                cursorX += entry.WeaponWidth + gap;
 
                 // Headshot badge jika headshot
-                float victimX = weaponX + 90f;
                 if (entry.WasHeadshot)
                 {
                     _hudTitleStyle.normal.textColor = new Color(1.0f, 0.25f, 0.25f, alpha);
-                    GUI.Label(new Rect(victimX, y + 4f, 32f, 18f), "[HS]", _hudTitleStyle);
-                    victimX += 34f;
+                    GUI.Label(new Rect(cursorX, y + 4f, _cachedHsBadgeWidth, 18f), "[HS]", _hudTitleStyle);
+                    cursorX += _cachedHsBadgeWidth + gap;
                 }
 
                 // Victim
                 _hudTitleStyle.normal.textColor = new Color(1.0f, 0.55f, 0.55f, alpha);
-                GUI.Label(new Rect(victimX, y + 4f, 75f, 18f), entry.Victim, _hudTitleStyle);
+                GUI.Label(new Rect(cursorX, y + 4f, entry.VictimWidth, 18f), entry.Victim, _hudTitleStyle);
             }
         }
 
@@ -1547,13 +1753,13 @@ namespace FPSFramework.Player
             // Garis pembatas bawah panel
             DrawSolidRect(new Rect(panelX, panelY + panelHeight - 2f, panelWidth, 2f), new Color(0.0f, 0.85f, 1.0f, 0.7f));
 
-            // SISI KIRI: DEFENDERS (PLAYER CT)
+            // SISI KIRI: CT (YOU)
             float leftSectionX = panelX + 10f;
             _scoreboardTeamStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f, 1.0f);
             GUI.Label(new Rect(leftSectionX, panelY + 6f, 66f, 16f), "CT (YOU)", _scoreboardTeamStyle);
 
             _scoreboardScoreStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(leftSectionX + 66f, panelY + 8f, 24f, 26f), rm.PlayerScore.ToString(), _scoreboardScoreStyle);
+            GUI.Label(new Rect(leftSectionX + 66f, panelY + 8f, 24f, 26f), GetIntString(rm.PlayerScore), _scoreboardScoreStyle);
 
             // Kotak Pip Kemenangan Player Sesuai Target Match
             float pipX = leftSectionX + 96f;
@@ -1576,43 +1782,71 @@ namespace FPSFramework.Player
             float centerSectionW = 96f;
             float centerSectionX = panelX + (panelWidth - centerSectionW) * 0.5f;
 
-            // Format Timer: MM:SS
             float timeSec = Mathf.Max(0f, rm.RemainingTime);
-            int minutes = Mathf.FloorToInt(timeSec / 60f);
-            int seconds = Mathf.FloorToInt(timeSec % 60f);
-            string timeStr = $"{minutes:00}:{seconds:00}";
-
             Color timerColor = Color.white;
-            string roundLabel = rm.State == RoundState.FreezeTime ? "PREPARATION" : $"ROUND {rm.CurrentRound}";
+            bool isBombPlanted = PlantedC4.ActiveC4 != null;
+            string currentSite = isBombPlanted ? PlantedC4.ActiveC4.SiteName : "";
 
-            if (PlantedC4.ActiveC4 != null)
+            if (isBombPlanted)
             {
-                // C4 Sedang Berdetak Aktif
-                timeStr = $"{PlantedC4.ActiveC4.RemainingTime:F1}s";
+                int tenths = Mathf.RoundToInt(Mathf.Max(0f, PlantedC4.ActiveC4.RemainingTime) * 10f);
+                if (!_cachedTimerWasBomb || tenths != _cachedTimerKey)
+                {
+                    _cachedTimerWasBomb = true;
+                    _cachedTimerKey = tenths;
+                    _cachedTimerText = $"{tenths * 0.1f:F1}s";
+                }
                 bool blink = Mathf.PingPong(Time.time * 6f, 1f) > 0.4f;
                 timerColor = blink ? new Color(1.0f, 0.2f, 0.2f, 1.0f) : new Color(1.0f, 0.85f, 0.2f, 1.0f);
-                roundLabel = $"BOMB {PlantedC4.ActiveC4.SiteName.ToUpper()}";
             }
             else if (rm.State == RoundState.FreezeTime)
             {
                 timerColor = new Color(0.0f, 0.95f, 1.0f, 1.0f);
-                timeStr = $"00:0{Mathf.CeilToInt(timeSec)}";
+                int ceilSec = Mathf.CeilToInt(timeSec);
+                if (_cachedTimerWasBomb || ceilSec != _cachedTimerKey)
+                {
+                    _cachedTimerWasBomb = false;
+                    _cachedTimerKey = ceilSec;
+                    _cachedTimerText = $"00:{ceilSec:00}";
+                }
             }
-            else if (timeSec <= 15f)
+            else
             {
-                timerColor = new Color(1.0f, 0.3f, 0.25f, 1.0f);
+                int floorSec = Mathf.FloorToInt(timeSec);
+                if (_cachedTimerWasBomb || floorSec != _cachedTimerKey)
+                {
+                    _cachedTimerWasBomb = false;
+                    _cachedTimerKey = floorSec;
+                    int minutes = floorSec / 60;
+                    int seconds = floorSec % 60;
+                    _cachedTimerText = $"{minutes:00}:{seconds:00}";
+                }
+                if (timeSec <= 15f)
+                {
+                    timerColor = new Color(1.0f, 0.3f, 0.25f, 1.0f);
+                }
+            }
+
+            if (rm.State != _cachedRoundState || rm.CurrentRound != _cachedRoundNumber || currentSite != _cachedRoundSiteName)
+            {
+                _cachedRoundState = rm.State;
+                _cachedRoundNumber = rm.CurrentRound;
+                _cachedRoundSiteName = currentSite;
+                _cachedRoundLabel = isBombPlanted
+                    ? $"BOMB {currentSite.ToUpper()}"
+                    : (rm.State == RoundState.FreezeTime ? "PREPARATION" : $"ROUND {rm.CurrentRound}");
             }
 
             _scoreboardTimerStyle.normal.textColor = timerColor;
-            GUI.Label(new Rect(centerSectionX, panelY + 4f, centerSectionW, 22f), timeStr, _scoreboardTimerStyle);
+            GUI.Label(new Rect(centerSectionX, panelY + 4f, centerSectionW, 22f), _cachedTimerText, _scoreboardTimerStyle);
 
             _scoreboardSubStyle.normal.textColor = new Color(0.7f, 0.8f, 0.9f, 0.8f);
-            GUI.Label(new Rect(centerSectionX, panelY + 26f, centerSectionW, 16f), roundLabel, _scoreboardSubStyle);
+            GUI.Label(new Rect(centerSectionX, panelY + 26f, centerSectionW, 16f), _cachedRoundLabel, _scoreboardSubStyle);
 
-            // SISI KANAN: ATTACKERS / BOTS T TEAM
+            // SISI KANAN: T (BOTS)
             float rightSectionX = panelX + panelWidth - 10f;
 
-            // Kotak Pip Kemenangan Attackers Sesuai Target Match
+            // Kotak Pip Kemenangan T (BOTS) Sesuai Target Match
             float rPipX = rightSectionX - 98f - pipWidthTotal;
             for (int i = 0; i < targetWins; i++)
             {
@@ -1628,13 +1862,22 @@ namespace FPSFramework.Player
                 }
             }
 
-            // Skor Attackers
+            // Skor T (BOTS)
             _scoreboardScoreStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(rightSectionX - 92f, panelY + 8f, 24f, 26f), rm.BotScore.ToString(), _scoreboardScoreStyle);
+            GUI.Label(new Rect(rightSectionX - 92f, panelY + 8f, 24f, 26f), GetIntString(rm.BotScore), _scoreboardScoreStyle);
 
-            // Label Attackers
+            // Label T (BOTS)
             _scoreboardTeamStyle.normal.textColor = new Color(1.0f, 0.35f, 0.25f, 1.0f);
             GUI.Label(new Rect(rightSectionX - 66f, panelY + 6f, 66f, 16f), "T (BOTS)", _scoreboardTeamStyle);
+        }
+
+        private void EnsureScoreSummaryStrings(int playerScore, int botScore)
+        {
+            if (playerScore == _cachedLastScoreP && botScore == _cachedLastScoreB) return;
+            _cachedLastScoreP = playerScore;
+            _cachedLastScoreB = botScore;
+            _cachedRoundEndScoreText = $"SCORE: CT (YOU) {playerScore} - {botScore} T (BOTS)";
+            _cachedMatchFinalScoreText = $"FINAL SCORE: CT (YOU) {playerScore} - {botScore} T (BOTS)";
         }
 
         private void DrawRoundStateBanner()
@@ -1662,6 +1905,8 @@ namespace FPSFramework.Player
             }
             else if (rm.State == RoundState.RoundEnd)
             {
+                EnsureScoreSummaryStrings(rm.PlayerScore, rm.BotScore);
+
                 // Banner Kemenangan / Kekalahan Ronde
                 float bannerW = 440f;
                 float bannerH = 58f;
@@ -1680,11 +1925,13 @@ namespace FPSFramework.Player
                 GUI.Label(new Rect(bannerX, bannerY + 8f, bannerW, 26f), rm.LastRoundWinnerMessage, _roundBannerBigStyle);
 
                 _roundBannerSubStyle.normal.textColor = Color.white;
-                GUI.Label(new Rect(bannerX, bannerY + 34f, bannerW, 18f), $"SCORE: PLAYER {rm.PlayerScore} - {rm.BotScore} DEFENDERS", _roundBannerSubStyle);
+                GUI.Label(new Rect(bannerX, bannerY + 34f, bannerW, 18f), _cachedRoundEndScoreText, _roundBannerSubStyle);
             }
             else if (rm.State == RoundState.MatchOver)
             {
-                // Banner Akhir Pertandingan (First to 3 Wins)
+                EnsureScoreSummaryStrings(rm.PlayerScore, rm.BotScore);
+
+                // Banner Akhir Pertandingan
                 float bannerW = 520f;
                 float bannerH = 120f;
                 float bannerX = (Screen.width - bannerW) * 0.5f;
@@ -1703,7 +1950,7 @@ namespace FPSFramework.Player
                 GUI.Label(new Rect(bannerX, bannerY + 14f, bannerW, 34f), title, _roundBannerBigStyle);
 
                 _roundBannerSubStyle.normal.textColor = Color.white;
-                GUI.Label(new Rect(bannerX, bannerY + 54f, bannerW, 20f), $"FINAL SCORE: {rm.PlayerScore} - {rm.BotScore}", _roundBannerSubStyle);
+                GUI.Label(new Rect(bannerX, bannerY + 54f, bannerW, 20f), _cachedMatchFinalScoreText, _roundBannerSubStyle);
 
                 _roundBannerSubStyle.normal.textColor = new Color(0.0f, 0.85f, 1.0f, 0.9f);
                 GUI.Label(new Rect(bannerX, bannerY + 82f, bannerW, 20f), "[ PRESS SPACE OR CLICK TO RESTART MATCH ]", _roundBannerSubStyle);
@@ -1749,15 +1996,41 @@ namespace FPSFramework.Player
             GUI.Label(rect, text, style);
         }
 
+        private static void EnsureIntStringCache()
+        {
+            if (_intStrings != null) return;
+            _intStrings = new string[151];
+            for (int i = 0; i < _intStrings.Length; i++)
+            {
+                _intStrings[i] = i.ToString();
+            }
+        }
+
+        private static string GetIntString(int value)
+        {
+            if (_intStrings != null && value >= 0 && value < _intStrings.Length)
+            {
+                return _intStrings[value];
+            }
+            return value.ToString();
+        }
+
         private void InitStyles()
         {
-            if (_hudTitleStyle != null) return;
+            if (_stylesInitialized && _hudTitleStyle != null && _cashStyle != null && _roundBannerSubStyle != null) return;
 
             _hudTitleStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 11,
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
+            };
+
+            _hudTitleCenterStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
             };
 
             _hudBigNumStyle = new GUIStyle(GUI.skin.label)
@@ -1772,6 +2045,100 @@ namespace FPSFramework.Player
                 fontSize = 13,
                 fontStyle = FontStyle.Normal,
                 alignment = TextAnchor.MiddleLeft
+            };
+
+            _badgeStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 9,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = Color.black }
+            };
+
+            _cashStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                normal = { textColor = new Color(0.25f, 0.95f, 0.45f) }
+            };
+
+            _buyHintStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                normal = { textColor = new Color(0.7f, 0.75f, 0.8f) }
+            };
+
+            _buyTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 18,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                normal = { textColor = Color.white }
+            };
+
+            _buyInfoStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                normal = { textColor = new Color(0.25f, 0.95f, 0.45f) }
+            };
+
+            _buyFooterStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = new Color(0.6f, 0.65f, 0.7f) }
+            };
+
+            _buyCatStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                normal = { textColor = new Color(0.25f, 0.75f, 0.95f) }
+            };
+
+            _buyItemNameStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft
+            };
+
+            _buyItemPriceStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight
+            };
+
+            _buyItemDescStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.UpperLeft,
+                normal = { textColor = new Color(0.6f, 0.65f, 0.72f) }
+            };
+
+            _scopeInfoStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                normal = { textColor = new Color(0.2f, 0.75f, 0.9f, 0.8f) }
+            };
+
+            _scopeStatusStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter
             };
 
             _damageTextStyle = new GUIStyle(GUI.skin.label)
@@ -1834,6 +2201,8 @@ namespace FPSFramework.Player
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter
             };
+
+            _stylesInitialized = true;
         }
 
         private void GenerateKillChimeAudio()

@@ -37,6 +37,11 @@ namespace FPSFramework.Player
         }
 
         private readonly Dictionary<EnemyHumanoidAI, GunfirePingData> _activeGunfirePings = new Dictionary<EnemyHumanoidAI, GunfirePingData>();
+        private readonly List<EnemyHumanoidAI> _expiredPingKeys = new List<EnemyHumanoidAI>();
+        private static readonly string[] _compassLabels = { "N", "E", "S", "W" };
+        private static readonly float[] _compassAngles = { 0f, 90f, 180f, 270f };
+
+        public Rect RadarScreenRect => new Rect(screenMarginX, screenMarginY, radarDiameter, radarDiameter);
 
         private Transform _playerTransform;
         private Camera _playerCamera;
@@ -45,8 +50,8 @@ namespace FPSFramework.Player
         private Texture2D _circleTex;
         private Texture2D _ringTex;
         private Texture2D _whitePixel;
-        private GUIStyle _compassStyle;
-        private GUIStyle _cardinalNorthStyle;
+        [System.NonSerialized] private GUIStyle _compassStyle;
+        [System.NonSerialized] private GUIStyle _cardinalNorthStyle;
 
         private void Awake()
         {
@@ -68,6 +73,8 @@ namespace FPSFramework.Player
         private void OnDisable()
         {
             EnemyHumanoidAI.OnAnyEnemyShot -= HandleEnemyShot;
+            _activeGunfirePings.Clear();
+            _expiredPingKeys.Clear();
         }
 
         private void Update()
@@ -75,6 +82,29 @@ namespace FPSFramework.Player
             if (_playerCamera == null)
             {
                 _playerCamera = Camera.main;
+            }
+
+            PruneExpiredPings();
+        }
+
+        private void PruneExpiredPings()
+        {
+            if (_activeGunfirePings.Count == 0) return;
+
+            float now = Time.time;
+            _expiredPingKeys.Clear();
+
+            foreach (var kvp in _activeGunfirePings)
+            {
+                if (kvp.Key == null || kvp.Value == null || (now - kvp.Value.ShotTimestamp) > gunfireLingerDuration)
+                {
+                    _expiredPingKeys.Add(kvp.Key);
+                }
+            }
+
+            for (int i = 0; i < _expiredPingKeys.Count; i++)
+            {
+                _activeGunfirePings.Remove(_expiredPingKeys[i]);
             }
         }
 
@@ -95,8 +125,11 @@ namespace FPSFramework.Player
         private void OnGUI()
         {
             if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed) return;
-            if (Event.current.type != EventType.Repaint) return;
-            if (_playerCamera == null && Camera.main != null) _playerCamera = Camera.main;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            if (_playerCamera == null) return;
+
+            Color prevColor = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
 
             Transform camTransform = _playerCamera != null ? _playerCamera.transform : _playerTransform;
             if (camTransform == null) return;
@@ -135,6 +168,9 @@ namespace FPSFramework.Player
 
             // 8. Gambar bingkai border lingkaran luar radar
             DrawCircleHollow(center, radius, 2.0f, radarBorderColor);
+
+            GUI.matrix = prevMatrix;
+            GUI.color = prevColor;
         }
 
         private void DrawEnemyGunfirePings(Vector2 center, float radius, Vector3 playerPos, float playerYawRad)
@@ -230,17 +266,14 @@ namespace FPSFramework.Player
             }
 
             // Cardinal points: N (0 deg), E (90 deg), S (180 deg), W (270 deg)
-            string[] labels = { "N", "E", "S", "W" };
-            float[] angles = { 0f, 90f, 180f, 270f };
-
             for (int i = 0; i < 4; i++)
             {
-                float angleRel = (angles[i] - playerYaw) * Mathf.Deg2Rad;
+                float angleRel = (_compassAngles[i] - playerYaw) * Mathf.Deg2Rad;
                 float px = center.x + Mathf.Sin(angleRel) * radius;
                 float py = center.y - Mathf.Cos(angleRel) * radius;
 
                 GUIStyle style = (i == 0) ? _cardinalNorthStyle : _compassStyle;
-                GUI.Label(new Rect(px - 12f, py - 10f, 24f, 20f), labels[i], style);
+                GUI.Label(new Rect(px - 12f, py - 10f, 24f, 20f), _compassLabels[i], style);
             }
         }
 
@@ -274,6 +307,7 @@ namespace FPSFramework.Player
         private void DrawLine(Vector2 pointA, Vector2 pointB, float width, Color color)
         {
             Color prevColor = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
             GUI.color = color;
 
             Vector2 diff = pointB - pointA;
@@ -282,8 +316,8 @@ namespace FPSFramework.Player
 
             GUIUtility.RotateAroundPivot(angle, pointA);
             GUI.DrawTexture(new Rect(pointA.x, pointA.y - width * 0.5f, length, width), _whitePixel);
-            GUIUtility.RotateAroundPivot(-angle, pointA);
 
+            GUI.matrix = prevMatrix;
             GUI.color = prevColor;
         }
 

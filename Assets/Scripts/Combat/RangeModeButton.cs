@@ -119,8 +119,11 @@ namespace FPSFramework.Combat
             _renderer.SetPropertyBlock(_propBlock);
         }
 
+        [System.NonSerialized] private GUIStyle _worldLabelStyle;
+
         private void OnGUI()
         {
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
             Camera cam = Camera.main;
             if (cam == null) return;
 
@@ -137,16 +140,19 @@ namespace FPSFramework.Combat
 
                 bool isActive = (targetDummy != null && targetDummy.Mode == targetMode);
 
-                GUIStyle style = new GUIStyle(GUI.skin.label)
+                if (_worldLabelStyle == null)
                 {
-                    alignment = TextAnchor.MiddleCenter,
-                    fontSize = 11,
-                    fontStyle = FontStyle.Bold
-                };
-                style.normal.textColor = isActive ? new Color(0.3f, 1f, 0.5f) : new Color(0.8f, 0.85f, 0.9f);
+                    _worldLabelStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        alignment = TextAnchor.MiddleCenter,
+                        fontSize = 11,
+                        fontStyle = FontStyle.Bold
+                    };
+                }
+                _worldLabelStyle.normal.textColor = isActive ? new Color(0.3f, 1f, 0.5f) : new Color(0.8f, 0.85f, 0.9f);
 
                 string statusText = isActive ? $"[ {modeLabel} - ACTIVE ]" : $"[ SHOOT: {modeLabel} ]";
-                GUI.Label(new Rect(x, y, w, h), statusText, style);
+                GUI.Label(new Rect(x, y, w, h), statusText, _worldLabelStyle);
             }
         }
 

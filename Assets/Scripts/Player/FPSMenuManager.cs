@@ -133,15 +133,76 @@ namespace FPSFramework.UI
         private static AudioClip _whooshClip;
         private Texture2D _pixelTex;
 
-        // UI Styles
-        private GUIStyle _titleStyle;
-        private GUIStyle _subTitleStyle;
-        private GUIStyle _headerStyle;
-        private GUIStyle _bodyStyle;
-        private GUIStyle _buttonStyle;
-        private GUIStyle _labelStyle;
-        private GUIStyle _valueLabelStyle;
-        private bool _stylesInitialized = false;
+        // UI Styles & IMGUI Interaction State
+        [System.NonSerialized] private GUIStyle _titleStyle;
+        [System.NonSerialized] private GUIStyle _subTitleStyle;
+        [System.NonSerialized] private GUIStyle _headerStyle;
+        [System.NonSerialized] private GUIStyle _bodyStyle;
+        [System.NonSerialized] private GUIStyle _buttonStyle;
+        [System.NonSerialized] private GUIStyle _labelStyle;
+        [System.NonSerialized] private GUIStyle _valueLabelStyle;
+        [System.NonSerialized] private bool _stylesInitialized = false;
+
+        private Event _currentEvent;
+        private bool _isRepaintEvent;
+        private int _widgetIdCounter;
+        private int _pressedWidgetId = -1;
+        private int _activeSliderId = -1;
+        private bool _clearHotControlNextGUI;
+
+        // Cached strings to minimize OnGUI GC allocations
+        private int _cachedMainTargetWins = -1;
+        private BotDifficulty _cachedMainBotDiff = (BotDifficulty)(-1);
+        private string _cachedMainSubtitle = "";
+        private int _cachedPauseRound = -1;
+        private int _cachedPauseScoreP = -1;
+        private int _cachedPauseScoreB = -1;
+        private string _cachedPauseRoundInfo = "TACTICAL TOURNAMENT MATCH";
+        private int _cachedSensHundredths = int.MinValue;
+        private string _cachedSensText = "1.50x";
+        private int _cachedFovInt = int.MinValue;
+        private string _cachedFovText = "75 DEG";
+        private int _cachedMasterPct = int.MinValue;
+        private string _cachedMasterText = "100%";
+        private int _cachedSfxPct = int.MinValue;
+        private string _cachedSfxText = "100%";
+
+        // Static cached Controls Manual tables (synchronized with actual gameplay code)
+        private static readonly string[,] _controlsMovementRows = new string[,]
+        {
+            { "W, A, S, D", "Move & Strafe (Run 6.2 m/s)" },
+            { "LEFT SHIFT", "Silent Walk (3.2 m/s)" },
+            { "LEFT CTRL / C", "Crouch (Silent, 2.2 m/s)" },
+            { "SPACEBAR", "Jump" },
+            { "F3 KEY", "Toggle Physics Telemetry" }
+        };
+
+        private static readonly string[,] _controlsInventoryRows = new string[,]
+        {
+            { "1 / NUMPAD 1", "Slot 1: Primary (SMG-K / AWP)" },
+            { "2 / NUMPAD 2", "Slot 2: Secondary Pistol-A (12/36)" },
+            { "3 / NUMPAD 3", "Slot 3: Combat Tactical Knife" },
+            { "4 / NUMPAD 4", "Slot 4: Frag Grenade (Max 1)" },
+            { "SCROLL WHEEL", "Seamless Fast Weapon Cycle" }
+        };
+
+        private static readonly string[,] _controlsCombatRows = new string[,]
+        {
+            { "LEFT CLICK", "Fire / Knife Slash (40 Dmg)" },
+            { "RIGHT CLICK", "AWP Scope / Knife Backstab (120 Dmg)" },
+            { "GRENADE LMB", "High Velocity Long Throw (18 m/s)" },
+            { "GRENADE RMB", "Underhand Short Roll (8 m/s)" },
+            { "R KEY", "Reload Weapon Magazine" }
+        };
+
+        private static readonly string[,] _controlsObjectivesRows = new string[,]
+        {
+            { "B KEY", "Open Buy Menu ($800 starting cash)" },
+            { "HOLD E KEY", "Defuse C4 Bomb (5s kit / 10s no kit)" },
+            { "KNIFE SPEED", "+12% Run Speed when equipped" },
+            { "ARMOR", "Kevlar 65% body / 70% helmet" },
+            { "ESC KEY", "Close Menu / Pause Match" }
+        };
 
         private void Awake()
         {
@@ -391,8 +452,16 @@ namespace FPSFramework.UI
 #endif
         }
 
+        private void ResetWidgetInteractionState()
+        {
+            _pressedWidgetId = -1;
+            _activeSliderId = -1;
+            _clearHotControlNextGUI = true;
+        }
+
         private void SyncCoordinatorMenuState()
         {
+            ResetWidgetInteractionState();
             bool isPausedMenu = IsMatchStarted && CurrentState != MenuState.InGame;
             GameStateCoordinator.Instance?.SetMenuState(IsMatchStarted, isPausedMenu, IsTransitioningFlyIn);
         }
@@ -547,13 +616,37 @@ namespace FPSFramework.UI
 
         private void OnGUI()
         {
+            Event e = Event.current;
+            if (e == null) return;
+
+            if (_clearHotControlNextGUI)
+            {
+                GUIUtility.hotControl = 0;
+                _clearHotControlNextGUI = false;
+            }
+
             if (IsTransitioningFlyIn)
             {
-                DrawFlyInHint();
+                if (e.type == EventType.Repaint)
+                {
+                    DrawFlyInHint();
+                }
                 return;
             }
 
+            if (CurrentState == MenuState.InGame) return;
+
+            bool isMouseEvent = e.type == EventType.MouseDown || e.type == EventType.MouseDrag || e.type == EventType.MouseUp;
+            if (e.type != EventType.Repaint && !isMouseEvent) return;
+
+            _currentEvent = e;
+            _isRepaintEvent = e.type == EventType.Repaint;
+            _widgetIdCounter = 0;
+
             InitStyles();
+
+            Color prevColor = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
 
             switch (CurrentState)
             {
@@ -573,52 +666,80 @@ namespace FPSFramework.UI
                     DrawMatchSetupModal();
                     break;
             }
+
+            if (e.type == EventType.MouseUp && e.button == 0)
+            {
+                _pressedWidgetId = -1;
+                if (_activeSliderId >= 0)
+                {
+                    _activeSliderId = -1;
+                    GUIUtility.hotControl = 0;
+                }
+            }
+
+            GUI.matrix = prevMatrix;
+            GUI.color = prevColor;
         }
 
         private void DrawMainMenu()
         {
-            // Dark gradient backdrop vignette di sisi kiri
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.45f));
-            DrawSolidRect(new Rect(0, 0, 560f, Screen.height), new Color(0.04f, 0.05f, 0.07f, 0.94f));
-            DrawBorder(new Rect(0, 0, 560f, Screen.height), new Color(0.0f, 0.85f, 1.0f, 0.4f), 1.5f);
-
-            // Left vertical neon glow accent
-            DrawSolidRect(new Rect(0, 0, 5f, Screen.height), new Color(0.0f, 0.95f, 1.0f, 1f));
-
             float startX = 64f;
             float startY = 100f;
 
-            // Badge Turnamen Esports
-            DrawSolidRect(new Rect(startX, startY, 210f, 26f), new Color(0.0f, 0.85f, 1.0f, 0.18f));
-            DrawBorder(new Rect(startX, startY, 210f, 26f), new Color(0.0f, 0.85f, 1.0f, 0.7f), 1f);
-            _labelStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
-            _labelStyle.fontSize = 11;
-            _labelStyle.fontStyle = FontStyle.Bold;
-            GUI.Label(new Rect(startX + 10f, startY + 4f, 190f, 20f), "COMPETITIVE ARENA PROTOCOL", _labelStyle);
+            if (_isRepaintEvent)
+            {
+                // Dark gradient backdrop vignette di sisi kiri
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.45f));
+                DrawSolidRect(new Rect(0, 0, 560f, Screen.height), new Color(0.04f, 0.05f, 0.07f, 0.94f));
+                DrawBorder(new Rect(0, 0, 560f, Screen.height), new Color(0.0f, 0.85f, 1.0f, 0.4f), 1.5f);
+
+                // Left vertical neon glow accent
+                DrawSolidRect(new Rect(0, 0, 5f, Screen.height), new Color(0.0f, 0.95f, 1.0f, 1f));
+
+                // Badge Turnamen Esports
+                DrawSolidRect(new Rect(startX, startY, 210f, 26f), new Color(0.0f, 0.85f, 1.0f, 0.18f));
+                DrawBorder(new Rect(startX, startY, 210f, 26f), new Color(0.0f, 0.85f, 1.0f, 0.7f), 1f);
+                _labelStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
+                _labelStyle.fontSize = 11;
+                _labelStyle.fontStyle = FontStyle.Bold;
+                GUI.Label(new Rect(startX + 10f, startY + 4f, 190f, 20f), "COMPETITIVE ARENA PROTOCOL", _labelStyle);
+            }
 
             startY += 40f;
 
-            // Judul Game Besar
-            _titleStyle.normal.textColor = Color.white;
-            GUI.Label(new Rect(startX, startY, 480f, 54f), "PROJECT RETAKE", _titleStyle);
+            if (_isRepaintEvent)
+            {
+                // Judul Game Besar
+                _titleStyle.normal.textColor = Color.white;
+                GUI.Label(new Rect(startX, startY, 480f, 54f), "PROJECT RETAKE", _titleStyle);
+            }
 
             startY += 48f;
 
-            // Sub-teks Deskripsi Taktis & Format Aktif
-            string formatDesc = SelectedTargetWins switch
+            if (_isRepaintEvent)
             {
-                5 => "FIRST TO 5 WINS // STANDARD MATCH",
-                9 => "FIRST TO 9 WINS // CHAMPIONSHIP",
-                _ => "FIRST TO 3 WINS // SHORT MATCH"
-            };
-            string diffBadge = SelectedBotDifficulty switch
-            {
-                BotDifficulty.Recruit => "BOTS: RECRUIT",
-                BotDifficulty.Veteran => "BOTS: VETERAN (PRO)",
-                _ => "BOTS: TACTICAL"
-            };
-            _subTitleStyle.normal.textColor = new Color(0.65f, 0.72f, 0.8f);
-            GUI.Label(new Rect(startX, startY, 460f, 24f), $"{formatDesc} // {diffBadge}", _subTitleStyle);
+                // Sub-teks Deskripsi Taktis & Format Aktif (di-cache saat config berubah)
+                if (_cachedMainTargetWins != SelectedTargetWins || _cachedMainBotDiff != SelectedBotDifficulty)
+                {
+                    _cachedMainTargetWins = SelectedTargetWins;
+                    _cachedMainBotDiff = SelectedBotDifficulty;
+                    string formatDesc = SelectedTargetWins switch
+                    {
+                        5 => "FIRST TO 5 WINS // STANDARD MATCH",
+                        9 => "FIRST TO 9 WINS // CHAMPIONSHIP",
+                        _ => "FIRST TO 3 WINS // SHORT MATCH"
+                    };
+                    string diffBadge = SelectedBotDifficulty switch
+                    {
+                        BotDifficulty.Recruit => "BOTS: RECRUIT",
+                        BotDifficulty.Veteran => "BOTS: VETERAN (PRO)",
+                        _ => "BOTS: TACTICAL"
+                    };
+                    _cachedMainSubtitle = $"{formatDesc} // {diffBadge}";
+                }
+                _subTitleStyle.normal.textColor = new Color(0.65f, 0.72f, 0.8f);
+                GUI.Label(new Rect(startX, startY, 460f, 24f), _cachedMainSubtitle, _subTitleStyle);
+            }
 
             startY += 65f;
 
@@ -630,62 +751,84 @@ namespace FPSFramework.UI
             if (DrawTacticalButton(new Rect(startX, startY, btnW, btnH), "PLAY MATCH", "Configure format & deploy to competitive arena", true))
             {
                 OpenMatchSetup();
+                return;
             }
             startY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(startX, startY, btnW, btnH), "SETTINGS", "Configure mouse sensitivity, optics & audio", false))
             {
                 OpenSettings();
+                return;
             }
             startY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(startX, startY, btnW, btnH), "CONTROLS & MANUAL", "View keyboard bindings and combat mechanics", false))
             {
                 OpenControls();
+                return;
             }
             startY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(startX, startY, btnW, btnH), "QUIT GAME", "Exit to desktop", false))
             {
                 QuitGame();
+                return;
             }
 
-            // Footer build tag
-            float footerY = Screen.height - 40f;
-            _labelStyle.normal.textColor = new Color(0.4f, 0.45f, 0.5f);
-            _labelStyle.fontSize = 11;
-            _labelStyle.fontStyle = FontStyle.Normal;
-            GUI.Label(new Rect(startX, footerY, 400f, 20f), "ENGINE: UNITY URP // VERSION 1.2 TOURNAMENT", _labelStyle);
+            if (_isRepaintEvent)
+            {
+                // Footer build tag
+                float footerY = Screen.height - 40f;
+                _labelStyle.normal.textColor = new Color(0.4f, 0.45f, 0.5f);
+                _labelStyle.fontSize = 11;
+                _labelStyle.fontStyle = FontStyle.Normal;
+                GUI.Label(new Rect(startX, footerY, 400f, 20f), "ENGINE: UNITY URP // VERSION 1.2 TOURNAMENT", _labelStyle);
+            }
         }
 
         private void DrawPauseMenu()
         {
-            // Dimmed screen backdrop
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.75f));
-
             float w = 440f;
             float h = 370f;
             float x = (Screen.width - w) * 0.5f;
             float y = Mathf.Max(12f, (Screen.height - h) * 0.5f);
 
-            // Box Container
-            DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
-            DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.7f), 1.5f);
-            DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
+            if (_isRepaintEvent)
+            {
+                // Dimmed screen backdrop
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.75f));
 
-            // Header Pause
-            _headerStyle.normal.textColor = Color.white;
-            _headerStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(x, y + 14f, w, 26f), "MATCH PAUSED", _headerStyle);
+                // Box Container
+                DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
+                DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.7f), 1.5f);
+                DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
 
-            string roundInfo = TacticalRoundManager.Instance != null ?
-                $"ROUND {TacticalRoundManager.Instance.CurrentRound} // SCORE: CT {TacticalRoundManager.Instance.PlayerScore} - {TacticalRoundManager.Instance.BotScore} T" :
-                "TACTICAL TOURNAMENT MATCH";
+                // Header Pause
+                _headerStyle.normal.textColor = Color.white;
+                _headerStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(x, y + 14f, w, 26f), "MATCH PAUSED", _headerStyle);
 
-            _subTitleStyle.normal.textColor = new Color(0.0f, 0.85f, 1.0f);
-            _subTitleStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(x, y + 42f, w, 20f), roundInfo, _subTitleStyle);
-            _subTitleStyle.alignment = TextAnchor.MiddleLeft;
+                TacticalRoundManager rm = TacticalRoundManager.Instance;
+                if (rm != null)
+                {
+                    if (_cachedPauseRound != rm.CurrentRound || _cachedPauseScoreP != rm.PlayerScore || _cachedPauseScoreB != rm.BotScore)
+                    {
+                        _cachedPauseRound = rm.CurrentRound;
+                        _cachedPauseScoreP = rm.PlayerScore;
+                        _cachedPauseScoreB = rm.BotScore;
+                        _cachedPauseRoundInfo = $"ROUND {rm.CurrentRound} // SCORE: CT {rm.PlayerScore} - {rm.BotScore} T";
+                    }
+                }
+                else
+                {
+                    _cachedPauseRoundInfo = "TACTICAL TOURNAMENT MATCH";
+                }
+
+                _subTitleStyle.normal.textColor = new Color(0.0f, 0.85f, 1.0f);
+                _subTitleStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(x, y + 42f, w, 20f), _cachedPauseRoundInfo, _subTitleStyle);
+                _subTitleStyle.alignment = TextAnchor.MiddleLeft;
+            }
 
             float btnW = 340f;
             float btnH = 38f;
@@ -696,30 +839,35 @@ namespace FPSFramework.UI
             if (DrawTacticalButton(new Rect(btnX, btnY, btnW, btnH), "RESUME MATCH", "Continue battle [ESC]", true))
             {
                 ResumeMatch();
+                return;
             }
             btnY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(btnX, btnY, btnW, btnH), "RESTART MATCH", "Reset tournament to Round 1", false))
             {
                 RestartMatch();
+                return;
             }
             btnY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(btnX, btnY, btnW, btnH), "SETTINGS", "Adjust mouse sensitivity & audio", false))
             {
                 OpenSettings();
+                return;
             }
             btnY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(btnX, btnY, btnW, btnH), "CONTROLS MANUAL", "View key bindings", false))
             {
                 OpenControls();
+                return;
             }
             btnY += btnH + spacing;
 
             if (DrawTacticalButton(new Rect(btnX, btnY, btnW, btnH), "RETURN TO MAIN MENU", "Quit current match to title", false))
             {
                 ReturnToMainMenu();
+                return;
             }
             btnY += btnH + spacing;
 
@@ -731,44 +879,51 @@ namespace FPSFramework.UI
 
         private void DrawSettingsModal()
         {
-            // Dimmed backdrop
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
-
             float w = 660f;
             float h = 450f;
             float x = (Screen.width - w) * 0.5f;
             float y = Mathf.Max(10f, (Screen.height - h) * 0.5f);
 
-            // Main Panel
-            DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
-            DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
-            DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
+            if (_isRepaintEvent)
+            {
+                // Dimmed backdrop
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
 
-            // Header
-            _headerStyle.normal.textColor = Color.white;
-            _headerStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(x, y + 14f, w, 26f), "TACTICAL SETTINGS & OPTICS", _headerStyle);
-            _headerStyle.alignment = TextAnchor.MiddleLeft;
+                // Main Panel
+                DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
+                DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
+                DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
+
+                // Header
+                _headerStyle.normal.textColor = Color.white;
+                _headerStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(x, y + 14f, w, 26f), "TACTICAL SETTINGS & OPTICS", _headerStyle);
+                _headerStyle.alignment = TextAnchor.MiddleLeft;
+            }
 
             float contentX = x + 30f;
             float contentW = w - 60f;
             float curY = y + 46f;
 
             // SECTION 1: MOUSE & INPUT CONTROLS
-            DrawCategoryHeader(contentX, curY, contentW, "1. MOUSE & INPUT CONTROLS");
+            if (_isRepaintEvent) DrawCategoryHeader(contentX, curY, contentW, "1. MOUSE & INPUT CONTROLS");
             curY += 22f;
 
-            _tempSensitivity = DrawSlider(new Rect(contentX, curY, contentW, 26f), "MOUSE SENSITIVITY", _tempSensitivity, 0.2f, 4.0f, $"{_tempSensitivity:F2}x");
+            int sensHundredths = Mathf.RoundToInt(_tempSensitivity * 100f);
+            if (sensHundredths != _cachedSensHundredths) { _cachedSensHundredths = sensHundredths; _cachedSensText = $"{sensHundredths * 0.01f:F2}x"; }
+            _tempSensitivity = DrawSlider(0, new Rect(contentX, curY, contentW, 26f), "MOUSE SENSITIVITY", _tempSensitivity, 0.2f, 4.0f, _cachedSensText);
             curY += 30f;
 
             _tempInvertY = DrawToggle(new Rect(contentX, curY, contentW, 24f), "INVERT VERTICAL LOOK (Y-AXIS)", _tempInvertY);
             curY += 30f;
 
             // SECTION 2: OPTICS & DISPLAY
-            DrawCategoryHeader(contentX, curY, contentW, "2. OPTICS & RETICLE DISPLAY");
+            if (_isRepaintEvent) DrawCategoryHeader(contentX, curY, contentW, "2. OPTICS & RETICLE DISPLAY");
             curY += 22f;
 
-            _tempFOV = DrawSlider(new Rect(contentX, curY, contentW, 26f), "FIELD OF VIEW (FOV)", _tempFOV, 60f, 100f, $"{Mathf.RoundToInt(_tempFOV)} DEG");
+            int fovInt = Mathf.RoundToInt(_tempFOV);
+            if (fovInt != _cachedFovInt) { _cachedFovInt = fovInt; _cachedFovText = $"{fovInt} DEG"; }
+            _tempFOV = DrawSlider(1, new Rect(contentX, curY, contentW, 26f), "FIELD OF VIEW (FOV)", _tempFOV, 60f, 100f, _cachedFovText);
             curY += 30f;
 
             // Crosshair Color Selector & Live Preview Box
@@ -776,13 +931,17 @@ namespace FPSFramework.UI
             curY += 10f;
 
             // SECTION 3: AUDIO MASTER
-            DrawCategoryHeader(contentX, curY, contentW, "3. AUDIO MASTER");
+            if (_isRepaintEvent) DrawCategoryHeader(contentX, curY, contentW, "3. AUDIO MASTER");
             curY += 22f;
 
-            _tempMasterVol = DrawSlider(new Rect(contentX, curY, contentW, 26f), "MASTER VOLUME", _tempMasterVol, 0.0f, 1.0f, $"{Mathf.RoundToInt(_tempMasterVol * 100f)}%");
+            int masterPct = Mathf.RoundToInt(_tempMasterVol * 100f);
+            if (masterPct != _cachedMasterPct) { _cachedMasterPct = masterPct; _cachedMasterText = $"{masterPct}%"; }
+            _tempMasterVol = DrawSlider(2, new Rect(contentX, curY, contentW, 26f), "MASTER VOLUME", _tempMasterVol, 0.0f, 1.0f, _cachedMasterText);
             curY += 30f;
 
-            _tempSFXVol = DrawSlider(new Rect(contentX, curY, contentW, 26f), "SFX & COMBAT VOLUME", _tempSFXVol, 0.0f, 1.0f, $"{Mathf.RoundToInt(_tempSFXVol * 100f)}%");
+            int sfxPct = Mathf.RoundToInt(_tempSFXVol * 100f);
+            if (sfxPct != _cachedSfxPct) { _cachedSfxPct = sfxPct; _cachedSfxText = $"{sfxPct}%"; }
+            _tempSFXVol = DrawSlider(3, new Rect(contentX, curY, contentW, 26f), "SFX & COMBAT VOLUME", _tempSFXVol, 0.0f, 1.0f, _cachedSfxText);
             curY += 36f;
 
             // ACTION BUTTONS: [SAVE & APPLY], [RESET DEFAULTS], [BACK]
@@ -792,11 +951,13 @@ namespace FPSFramework.UI
             if (DrawTacticalButton(new Rect(contentX, curY, btnW, btnH), "SAVE & APPLY", "", true))
             {
                 SaveSettings();
+                return;
             }
 
             if (DrawTacticalButton(new Rect(contentX + btnW + 8f, curY, btnW, btnH), "RESET DEFAULTS", "", false))
             {
                 ResetSettingsToDefault();
+                return;
             }
 
             if (DrawTacticalButton(new Rect(contentX + (btnW + 8f) * 2f, curY, btnW, btnH), "BACK [ESC]", "", false))
@@ -807,71 +968,39 @@ namespace FPSFramework.UI
 
         private void DrawControlsModal()
         {
-            // Dimmed backdrop
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
-
             float w = 760f;
             float h = 450f;
             float x = (Screen.width - w) * 0.5f;
             float y = Mathf.Max(10f, (Screen.height - h) * 0.5f);
 
-            // Main Panel
-            DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
-            DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
-            DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
-
-            // Header
-            _headerStyle.normal.textColor = Color.white;
-            _headerStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(x, y + 14f, w, 26f), "TACTICAL CONTROLS & FIELD MANUAL", _headerStyle);
-            _headerStyle.alignment = TextAnchor.MiddleLeft;
-
-            float colW = 340f;
-            float colH = 155f;
-            float col1X = x + 25f;
-            float col2X = x + w - colW - 25f;
-            float row1Y = y + 46f;
-            float row2Y = row1Y + colH + 10f;
-
-            // 1. Movement Box
-            DrawGuideBox(col1X, row1Y, colW, colH, "MOVEMENT CONTROLS", new string[,]
+            if (_isRepaintEvent)
             {
-                { "W, A, S, D", "Walk & Strafe" },
-                { "LEFT SHIFT", "Tactical Sprint (+35% Spd)" },
-                { "LEFT CTRL", "Crouch (Silent Walk)" },
-                { "SPACEBAR", "Jump / Mantle Obstacle" },
-                { "C KEY", "Combat Slide (From Sprint)" }
-            });
+                // Dimmed backdrop
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
 
-            // 2. Weapon Inventory Box
-            DrawGuideBox(col2X, row1Y, colW, colH, "WEAPON INVENTORY", new string[,]
-            {
-                { "1 / NUMPAD 1", "Slot 1: Primary SMG-K (30/90)" },
-                { "2 / NUMPAD 2", "Slot 2: Secondary Pistol-A (12/36)" },
-                { "3 / NUMPAD 3", "Slot 3: Combat Tactical Knife" },
-                { "4 / NUMPAD 4", "Slot 4: Frag Grenade" },
-                { "SCROLL WHEEL", "Seamless Fast Weapon Cycle" }
-            });
+                // Main Panel
+                DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
+                DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
+                DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
 
-            // 3. Combat Mechanics Box
-            DrawGuideBox(col1X, row2Y, colW, colH, "COMBAT MECHANICS", new string[,]
-            {
-                { "LEFT CLICK", "Full-Auto Fire / Knife Slash" },
-                { "RIGHT CLICK", "Heavy Knife Backstab (100 Dmg)" },
-                { "GRENADE LMB", "High Velocity Long Throw (18 m/s)" },
-                { "GRENADE RMB", "Underhand Short Roll (8 m/s)" },
-                { "R KEY", "Reload Weapon Magazine" }
-            });
+                // Header
+                _headerStyle.normal.textColor = Color.white;
+                _headerStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(x, y + 14f, w, 26f), "TACTICAL CONTROLS & FIELD MANUAL", _headerStyle);
+                _headerStyle.alignment = TextAnchor.MiddleLeft;
 
-            // 4. Tactical Objectives Box
-            DrawGuideBox(col2X, row2Y, colW, colH, "OBJECTIVES & ECONOMY", new string[,]
-            {
-                { "B KEY", "Open Buy Menu ($800 starting cash)" },
-                { "HOLD E KEY", "Defuse C4 Bomb (5.0s kit / 10s no kit)" },
-                { "TAB KEY", "Match Scoreboard & Tournament Wins" },
-                { "KNIFE SPEED", "+12% Sprint Velocity when equipped" },
-                { "ARMOR", "Kevlar absorbs 50% damage + Helm HS save" }
-            });
+                float colW = 340f;
+                float colH = 155f;
+                float col1X = x + 25f;
+                float col2X = x + w - colW - 25f;
+                float row1Y = y + 46f;
+                float row2Y = row1Y + colH + 10f;
+
+                DrawGuideBox(col1X, row1Y, colW, colH, "MOVEMENT CONTROLS", _controlsMovementRows);
+                DrawGuideBox(col2X, row1Y, colW, colH, "WEAPON INVENTORY", _controlsInventoryRows);
+                DrawGuideBox(col1X, row2Y, colW, colH, "COMBAT MECHANICS", _controlsCombatRows);
+                DrawGuideBox(col2X, row2Y, colW, colH, "OBJECTIVES & ECONOMY", _controlsObjectivesRows);
+            }
 
             // Back Button
             float btnW = 200f;
@@ -887,38 +1016,40 @@ namespace FPSFramework.UI
 
         private void DrawMatchSetupModal()
         {
-            // Dimmed screen backdrop
-            DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
-
             float w = 680f;
             float h = 460f;
             float x = (Screen.width - w) * 0.5f;
             float y = Mathf.Max(10f, (Screen.height - h) * 0.5f);
 
-            // Container Box
-            DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
-            DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
-            DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
+            if (_isRepaintEvent)
+            {
+                // Dimmed screen backdrop
+                DrawSolidRect(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.03f, 0.05f, 0.82f));
 
-            // Header Modal
-            _headerStyle.normal.textColor = Color.white;
-            _headerStyle.alignment = TextAnchor.MiddleCenter;
-            GUI.Label(new Rect(x, y + 14f, w, 26f), "OPERATION DEPLOYMENT // MATCH SETUP", _headerStyle);
-            _headerStyle.alignment = TextAnchor.MiddleLeft;
+                // Container Box
+                DrawSolidRect(new Rect(x, y, w, h), new Color(0.05f, 0.07f, 0.1f, 0.96f));
+                DrawBorder(new Rect(x, y, w, h), new Color(0.0f, 0.85f, 1.0f, 0.8f), 1.5f);
+                DrawSolidRect(new Rect(x, y, w, 4f), new Color(0.0f, 0.95f, 1.0f, 1f));
+
+                // Header Modal
+                _headerStyle.normal.textColor = Color.white;
+                _headerStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(x, y + 14f, w, 26f), "OPERATION DEPLOYMENT // MATCH SETUP", _headerStyle);
+                _headerStyle.alignment = TextAnchor.MiddleLeft;
+            }
 
             float contentX = x + 30f;
             float contentW = w - 60f;
             float curY = y + 46f;
 
             // SECTION 1: MATCH FORMAT (TARGET ROUND WINS)
-            DrawCategoryHeader(contentX, curY, contentW, "1. TOURNAMENT FORMAT (TARGET ROUND WINS)");
+            if (_isRepaintEvent) DrawCategoryHeader(contentX, curY, contentW, "1. TOURNAMENT FORMAT (TARGET ROUND WINS)");
             curY += 28f;
 
             float colGap = 10f;
             float colW = (contentW - colGap * 2f) / 3f;
             float optH = 50f;
 
-            // Option 1: FT3
             bool isFT3 = _tempTargetWins == 3;
             if (DrawSelectableCard(new Rect(contentX, curY, colW, optH), "SHORT MATCH", "FIRST TO 3 WINS", isFT3))
             {
@@ -926,7 +1057,6 @@ namespace FPSFramework.UI
                 PlaySound(_clickClip, 0.6f);
             }
 
-            // Option 2: FT5
             bool isFT5 = _tempTargetWins == 5;
             if (DrawSelectableCard(new Rect(contentX + colW + colGap, curY, colW, optH), "STANDARD", "FIRST TO 5 WINS", isFT5))
             {
@@ -934,7 +1064,6 @@ namespace FPSFramework.UI
                 PlaySound(_clickClip, 0.6f);
             }
 
-            // Option 3: FT9
             bool isFT9 = _tempTargetWins == 9;
             if (DrawSelectableCard(new Rect(contentX + (colW + colGap) * 2f, curY, colW, optH), "CHAMPIONSHIP", "FIRST TO 9 WINS", isFT9))
             {
@@ -943,26 +1072,27 @@ namespace FPSFramework.UI
             }
             curY += optH + 8f;
 
-            // Description info box for format
-            string formatDesc = _tempTargetWins switch
+            if (_isRepaintEvent)
             {
-                5 => "ESTIMATED DURATION: 10 - 15 MINS // Standard competitive esports format with deep weapon economy management.",
-                9 => "ESTIMATED DURATION: 20 - 30 MINS // Marathon championship tournament. Endurance test of economy, retakes, and bomb plants.",
-                _ => "ESTIMATED DURATION: 5 - 8 MINS // Fast-paced combat. Ideal for quick warmups, reflexes, and aim practice."
-            };
-            DrawSolidRect(new Rect(contentX, curY, contentW, 24f), new Color(0.0f, 0.85f, 1.0f, 0.08f));
-            DrawBorder(new Rect(contentX, curY, contentW, 24f), new Color(0.0f, 0.85f, 1.0f, 0.25f), 1f);
-            _labelStyle.normal.textColor = new Color(0.0f, 0.85f, 1.0f, 0.9f);
-            _labelStyle.fontSize = 10;
-            _labelStyle.fontStyle = FontStyle.Normal;
-            GUI.Label(new Rect(contentX + 10f, curY + 3f, contentW - 20f, 18f), formatDesc, _labelStyle);
+                string formatDesc = _tempTargetWins switch
+                {
+                    5 => "ESTIMATED DURATION: 10 - 15 MINS // Standard competitive esports format with deep weapon economy management.",
+                    9 => "ESTIMATED DURATION: 20 - 30 MINS // Marathon championship tournament. Endurance test of economy, retakes, and bomb plants.",
+                    _ => "ESTIMATED DURATION: 5 - 8 MINS // Fast-paced combat. Ideal for quick warmups, reflexes, and aim practice."
+                };
+                DrawSolidRect(new Rect(contentX, curY, contentW, 24f), new Color(0.0f, 0.85f, 1.0f, 0.08f));
+                DrawBorder(new Rect(contentX, curY, contentW, 24f), new Color(0.0f, 0.85f, 1.0f, 0.25f), 1f);
+                _labelStyle.normal.textColor = new Color(0.0f, 0.85f, 1.0f, 0.9f);
+                _labelStyle.fontSize = 10;
+                _labelStyle.fontStyle = FontStyle.Normal;
+                GUI.Label(new Rect(contentX + 10f, curY + 3f, contentW - 20f, 18f), formatDesc, _labelStyle);
+            }
             curY += 36f;
 
             // SECTION 2: AI BOT DIFFICULTY
-            DrawCategoryHeader(contentX, curY, contentW, "2. ENEMY BOT AI DIFFICULTY");
+            if (_isRepaintEvent) DrawCategoryHeader(contentX, curY, contentW, "2. ENEMY BOT AI DIFFICULTY");
             curY += 28f;
 
-            // Option 1: Recruit
             bool isRecruit = _tempBotDifficulty == BotDifficulty.Recruit;
             if (DrawSelectableCard(new Rect(contentX, curY, colW, optH), "RECRUIT", "CASUAL TRAINING", isRecruit))
             {
@@ -970,7 +1100,6 @@ namespace FPSFramework.UI
                 PlaySound(_clickClip, 0.6f);
             }
 
-            // Option 2: Tactical
             bool isTactical = _tempBotDifficulty == BotDifficulty.Tactical;
             if (DrawSelectableCard(new Rect(contentX + colW + colGap, curY, colW, optH), "TACTICAL", "ESPORTS STANDARD", isTactical))
             {
@@ -978,7 +1107,6 @@ namespace FPSFramework.UI
                 PlaySound(_clickClip, 0.6f);
             }
 
-            // Option 3: Veteran
             bool isVeteran = _tempBotDifficulty == BotDifficulty.Veteran;
             if (DrawSelectableCard(new Rect(contentX + (colW + colGap) * 2f, curY, colW, optH), "VETERAN", "PRO & AGGRESSIVE", isVeteran))
             {
@@ -987,35 +1115,37 @@ namespace FPSFramework.UI
             }
             curY += optH + 8f;
 
-            // Intel info box for difficulty
-            string diffIntel = _tempBotDifficulty switch
+            if (_isRepaintEvent)
             {
-                BotDifficulty.Recruit => "BOT INTEL: Reaction 0.48s | Burst: 2 Shots | Inaccuracy: Loose (0.08) | Damage: 10/Hit | Relaxed aim checking.",
-                BotDifficulty.Veteran => "BOT INTEL: Reaction 0.16s | Burst: 4 Shots | Inaccuracy: Laser (0.018) | Damage: 16/Hit | Headshot-lethal & ruthless.",
-                _ => "BOT INTEL: Reaction 0.35s | Burst: 3 Shots | Inaccuracy: Balanced (0.045) | Damage: 14/Hit | Official tournament balance."
-            };
-            Color diffBorderCol = _tempBotDifficulty switch
-            {
-                BotDifficulty.Recruit => new Color(0.2f, 0.85f, 0.4f, 0.35f),
-                BotDifficulty.Veteran => new Color(1.0f, 0.35f, 0.25f, 0.45f),
-                _ => new Color(0.0f, 0.85f, 1.0f, 0.25f)
-            };
-            Color diffBgCol = _tempBotDifficulty switch
-            {
-                BotDifficulty.Recruit => new Color(0.05f, 0.18f, 0.08f, 0.4f),
-                BotDifficulty.Veteran => new Color(0.20f, 0.05f, 0.05f, 0.4f),
-                _ => new Color(0.0f, 0.85f, 1.0f, 0.08f)
-            };
-            Color diffTextCol = _tempBotDifficulty switch
-            {
-                BotDifficulty.Recruit => new Color(0.4f, 0.95f, 0.5f, 0.95f),
-                BotDifficulty.Veteran => new Color(1.0f, 0.45f, 0.35f, 0.95f),
-                _ => new Color(0.0f, 0.85f, 1.0f, 0.9f)
-            };
-            DrawSolidRect(new Rect(contentX, curY, contentW, 24f), diffBgCol);
-            DrawBorder(new Rect(contentX, curY, contentW, 24f), diffBorderCol, 1f);
-            _labelStyle.normal.textColor = diffTextCol;
-            GUI.Label(new Rect(contentX + 10f, curY + 3f, contentW - 20f, 18f), diffIntel, _labelStyle);
+                string diffIntel = _tempBotDifficulty switch
+                {
+                    BotDifficulty.Recruit => "BOT INTEL: Reaction 0.48s | Burst: 2 Shots | Inaccuracy: Loose (0.08) | Damage: 10/Hit | Relaxed aim checking.",
+                    BotDifficulty.Veteran => "BOT INTEL: Reaction 0.16s | Burst: 4 Shots | Inaccuracy: Laser (0.018) | Damage: 16/Hit | Headshot-lethal & ruthless.",
+                    _ => "BOT INTEL: Reaction 0.35s | Burst: 3 Shots | Inaccuracy: Balanced (0.045) | Damage: 14/Hit | Official tournament balance."
+                };
+                Color diffBorderCol = _tempBotDifficulty switch
+                {
+                    BotDifficulty.Recruit => new Color(0.2f, 0.85f, 0.4f, 0.35f),
+                    BotDifficulty.Veteran => new Color(1.0f, 0.35f, 0.25f, 0.45f),
+                    _ => new Color(0.0f, 0.85f, 1.0f, 0.25f)
+                };
+                Color diffBgCol = _tempBotDifficulty switch
+                {
+                    BotDifficulty.Recruit => new Color(0.05f, 0.18f, 0.08f, 0.4f),
+                    BotDifficulty.Veteran => new Color(0.20f, 0.05f, 0.05f, 0.4f),
+                    _ => new Color(0.0f, 0.85f, 1.0f, 0.08f)
+                };
+                Color diffTextCol = _tempBotDifficulty switch
+                {
+                    BotDifficulty.Recruit => new Color(0.4f, 0.95f, 0.5f, 0.95f),
+                    BotDifficulty.Veteran => new Color(1.0f, 0.45f, 0.35f, 0.95f),
+                    _ => new Color(0.0f, 0.85f, 1.0f, 0.9f)
+                };
+                DrawSolidRect(new Rect(contentX, curY, contentW, 24f), diffBgCol);
+                DrawBorder(new Rect(contentX, curY, contentW, 24f), diffBorderCol, 1f);
+                _labelStyle.normal.textColor = diffTextCol;
+                GUI.Label(new Rect(contentX + 10f, curY + 3f, contentW - 20f, 18f), diffIntel, _labelStyle);
+            }
             curY += 44f;
 
             // ACTION BUTTONS: [DEPLOY TO ARENA], [BACK TO TITLE]
@@ -1025,6 +1155,7 @@ namespace FPSFramework.UI
             if (DrawTacticalButton(new Rect(contentX, curY, btnW, btnH), "DEPLOY TO ARENA", "Enter combat with selected configuration", true))
             {
                 DeployMatchWithSelectedConfig();
+                return;
             }
 
             if (DrawTacticalButton(new Rect(contentX + btnW + 14f, curY, btnW, btnH), "BACK TO TITLE", "Return to main title screen", false))
@@ -1039,39 +1170,52 @@ namespace FPSFramework.UI
 
         private bool DrawSelectableCard(Rect rect, string title, string subtitle, bool isSelected)
         {
-            Vector2 mousePos = Event.current.mousePosition;
+            int widgetId = _widgetIdCounter++;
+            Vector2 mousePos = _currentEvent.mousePosition;
             bool isHovered = rect.Contains(mousePos);
 
-            Color bgCol = isSelected ?
-                new Color(0.0f, 0.40f, 0.50f, 0.90f) :
-                (isHovered ? new Color(0.12f, 0.16f, 0.22f, 0.92f) : new Color(0.06f, 0.08f, 0.12f, 0.80f));
-
-            Color borderCol = isSelected ?
-                new Color(0.0f, 0.95f, 1.0f, 1.0f) :
-                (isHovered ? new Color(0.0f, 0.85f, 1.0f, 0.7f) : new Color(0.25f, 0.35f, 0.45f, 0.5f));
-
-            DrawSolidRect(rect, bgCol);
-            DrawBorder(rect, borderCol, isSelected ? 2.0f : 1.0f);
-
-            if (isSelected)
+            if (_isRepaintEvent)
             {
-                DrawSolidRect(new Rect(rect.x, rect.y, 4f, rect.height), new Color(0.0f, 0.95f, 1.0f));
+                Color bgCol = isSelected ?
+                    new Color(0.0f, 0.40f, 0.50f, 0.90f) :
+                    (isHovered ? new Color(0.12f, 0.16f, 0.22f, 0.92f) : new Color(0.06f, 0.08f, 0.12f, 0.80f));
+
+                Color borderCol = isSelected ?
+                    new Color(0.0f, 0.95f, 1.0f, 1.0f) :
+                    (isHovered ? new Color(0.0f, 0.85f, 1.0f, 0.7f) : new Color(0.25f, 0.35f, 0.45f, 0.5f));
+
+                DrawSolidRect(rect, bgCol);
+                DrawBorder(rect, borderCol, isSelected ? 2.0f : 1.0f);
+
+                if (isSelected)
+                {
+                    DrawSolidRect(new Rect(rect.x, rect.y, 4f, rect.height), new Color(0.0f, 0.95f, 1.0f));
+                }
+
+                _buttonStyle.normal.textColor = isSelected ? Color.white : (isHovered ? Color.white : new Color(0.8f, 0.85f, 0.9f));
+                _buttonStyle.fontSize = 12;
+                _buttonStyle.fontStyle = FontStyle.Bold;
+                GUI.Label(new Rect(rect.x + 12f, rect.y + 6f, rect.width - 20f, 18f), title, _buttonStyle);
+
+                _labelStyle.normal.textColor = isSelected ? new Color(0.8f, 0.95f, 1.0f) : new Color(0.5f, 0.58f, 0.68f);
+                _labelStyle.fontSize = 9;
+                _labelStyle.fontStyle = FontStyle.Normal;
+                GUI.Label(new Rect(rect.x + 12f, rect.y + 26f, rect.width - 20f, 16f), subtitle, _labelStyle);
+                return false;
             }
 
-            _buttonStyle.normal.textColor = isSelected ? Color.white : (isHovered ? Color.white : new Color(0.8f, 0.85f, 0.9f));
-            _buttonStyle.fontSize = 12;
-            _buttonStyle.fontStyle = FontStyle.Bold;
-            GUI.Label(new Rect(rect.x + 12f, rect.y + 6f, rect.width - 20f, 18f), title, _buttonStyle);
-
-            _labelStyle.normal.textColor = isSelected ? new Color(0.8f, 0.95f, 1.0f) : new Color(0.5f, 0.58f, 0.68f);
-            _labelStyle.fontSize = 9;
-            _labelStyle.fontStyle = FontStyle.Normal;
-            GUI.Label(new Rect(rect.x + 12f, rect.y + 26f, rect.width - 20f, 16f), subtitle, _labelStyle);
-
-            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && isHovered)
+            if (_currentEvent.type == EventType.MouseDown && _currentEvent.button == 0 && isHovered)
             {
-                Event.current.Use();
-                return true;
+                _pressedWidgetId = widgetId;
+                _currentEvent.Use();
+                return false;
+            }
+
+            if (_currentEvent.type == EventType.MouseUp && _currentEvent.button == 0 && _pressedWidgetId == widgetId)
+            {
+                _pressedWidgetId = -1;
+                _currentEvent.Use();
+                return isHovered;
             }
 
             return false;
@@ -1079,125 +1223,174 @@ namespace FPSFramework.UI
 
         private bool DrawTacticalButton(Rect rect, string text, string subtext, bool isPrimary)
         {
-            Vector2 mousePos = Event.current.mousePosition;
+            int widgetId = _widgetIdCounter++;
+            Vector2 mousePos = _currentEvent.mousePosition;
             bool isHovered = rect.Contains(mousePos);
 
-            Color bgCol = isPrimary ?
-                (isHovered ? new Color(0.0f, 0.45f, 0.55f, 0.95f) : new Color(0.0f, 0.28f, 0.38f, 0.90f)) :
-                (isHovered ? new Color(0.12f, 0.16f, 0.22f, 0.95f) : new Color(0.07f, 0.09f, 0.13f, 0.88f));
-
-            Color borderCol = isPrimary ?
-                (isHovered ? new Color(0.2f, 1.0f, 1.0f, 1.0f) : new Color(0.0f, 0.85f, 1.0f, 0.8f)) :
-                (isHovered ? new Color(0.0f, 0.85f, 1.0f, 0.9f) : new Color(0.25f, 0.32f, 0.4f, 0.6f));
-
-            // Background & Border
-            DrawSolidRect(rect, bgCol);
-            DrawBorder(rect, borderCol, isHovered ? 1.5f : 1f);
-
-            // Left accent bar on hover
-            if (isHovered || isPrimary)
+            if (_isRepaintEvent)
             {
-                DrawSolidRect(new Rect(rect.x, rect.y, 4f, rect.height), isPrimary ? new Color(0.0f, 0.95f, 1.0f) : new Color(0.0f, 0.85f, 1.0f));
+                Color bgCol = isPrimary ?
+                    (isHovered ? new Color(0.0f, 0.45f, 0.55f, 0.95f) : new Color(0.0f, 0.28f, 0.38f, 0.90f)) :
+                    (isHovered ? new Color(0.12f, 0.16f, 0.22f, 0.95f) : new Color(0.07f, 0.09f, 0.13f, 0.88f));
+
+                Color borderCol = isPrimary ?
+                    (isHovered ? new Color(0.2f, 1.0f, 1.0f, 1.0f) : new Color(0.0f, 0.85f, 1.0f, 0.8f)) :
+                    (isHovered ? new Color(0.0f, 0.85f, 1.0f, 0.9f) : new Color(0.25f, 0.32f, 0.4f, 0.6f));
+
+                // Background & Border
+                DrawSolidRect(rect, bgCol);
+                DrawBorder(rect, borderCol, isHovered ? 1.5f : 1f);
+
+                // Left accent bar on hover
+                if (isHovered || isPrimary)
+                {
+                    DrawSolidRect(new Rect(rect.x, rect.y, 4f, rect.height), isPrimary ? new Color(0.0f, 0.95f, 1.0f) : new Color(0.0f, 0.85f, 1.0f));
+                }
+
+                // Text
+                _buttonStyle.normal.textColor = isHovered ? Color.white : (isPrimary ? Color.white : new Color(0.85f, 0.9f, 0.95f));
+                _buttonStyle.fontSize = isPrimary ? 14 : 13;
+                _buttonStyle.fontStyle = FontStyle.Bold;
+
+                float textY = string.IsNullOrEmpty(subtext) ? rect.y + (rect.height - 20f) * 0.5f : rect.y + 7f;
+                GUI.Label(new Rect(rect.x + 16f, textY, rect.width - 24f, 22f), text, _buttonStyle);
+
+                if (!string.IsNullOrEmpty(subtext))
+                {
+                    _labelStyle.normal.textColor = isHovered ? new Color(0.7f, 0.9f, 1.0f) : new Color(0.48f, 0.55f, 0.65f);
+                    _labelStyle.fontSize = 10;
+                    _labelStyle.fontStyle = FontStyle.Normal;
+                    GUI.Label(new Rect(rect.x + 16f, textY + 20f, rect.width - 24f, 16f), subtext, _labelStyle);
+                }
+                return false;
             }
 
-            // Text
-            _buttonStyle.normal.textColor = isHovered ? Color.white : (isPrimary ? Color.white : new Color(0.85f, 0.9f, 0.95f));
-            _buttonStyle.fontSize = isPrimary ? 14 : 13;
-            _buttonStyle.fontStyle = FontStyle.Bold;
-
-            float textY = string.IsNullOrEmpty(subtext) ? rect.y + (rect.height - 20f) * 0.5f : rect.y + 7f;
-            GUI.Label(new Rect(rect.x + 16f, textY, rect.width - 24f, 22f), text, _buttonStyle);
-
-            if (!string.IsNullOrEmpty(subtext))
+            if (_currentEvent.type == EventType.MouseDown && _currentEvent.button == 0 && isHovered)
             {
-                _labelStyle.normal.textColor = isHovered ? new Color(0.7f, 0.9f, 1.0f) : new Color(0.48f, 0.55f, 0.65f);
-                _labelStyle.fontSize = 10;
-                _labelStyle.fontStyle = FontStyle.Normal;
-                GUI.Label(new Rect(rect.x + 16f, textY + 20f, rect.width - 24f, 16f), subtext, _labelStyle);
+                _pressedWidgetId = widgetId;
+                _currentEvent.Use();
+                return false;
             }
 
-            // Click handling
-            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && isHovered)
+            if (_currentEvent.type == EventType.MouseUp && _currentEvent.button == 0 && _pressedWidgetId == widgetId)
             {
-                Event.current.Use();
-                return true;
+                _pressedWidgetId = -1;
+                _currentEvent.Use();
+                return isHovered;
             }
 
             return false;
         }
 
-        private float DrawSlider(Rect rect, string label, float value, float minVal, float maxVal, string displayVal)
+        private float DrawSlider(int sliderId, Rect rect, string label, float value, float minVal, float maxVal, string displayVal)
         {
             float labelW = 200f;
             float valW = 90f;
             float sliderW = rect.width - labelW - valW - 20f;
-
-            _labelStyle.normal.textColor = Color.white;
-            _labelStyle.fontSize = 12;
-            _labelStyle.fontStyle = FontStyle.Bold;
-            GUI.Label(new Rect(rect.x, rect.y + 4f, labelW, 24f), label, _labelStyle);
-
-            // Slider Track Background
             float sliderX = rect.x + labelW + 10f;
             float sliderY = rect.y + 8f;
             float sliderH = 10f;
 
-            DrawSolidRect(new Rect(sliderX, sliderY, sliderW, sliderH), new Color(0.12f, 0.15f, 0.2f, 1f));
-
-            float ratio = Mathf.Clamp01((value - minVal) / (maxVal - minVal));
-            DrawSolidRect(new Rect(sliderX, sliderY, sliderW * ratio, sliderH), new Color(0.0f, 0.85f, 1.0f, 1f));
-            DrawBorder(new Rect(sliderX, sliderY, sliderW, sliderH), new Color(0.25f, 0.35f, 0.45f, 0.8f), 1f);
-
-            // Handle Thumb
-            float thumbX = sliderX + sliderW * ratio - 6f;
-            DrawSolidRect(new Rect(thumbX, sliderY - 4f, 12f, sliderH + 8f), Color.white);
-            DrawBorder(new Rect(thumbX, sliderY - 4f, 12f, sliderH + 8f), new Color(0.0f, 0.85f, 1.0f), 1f);
-
-            // Click or Drag Detection
-            Vector2 mousePos = Event.current.mousePosition;
+            int controlId = GUIUtility.GetControlID(90100 + sliderId, FocusType.Passive);
+            Vector2 mousePos = _currentEvent.mousePosition;
             Rect hitRect = new Rect(sliderX - 8f, sliderY - 8f, sliderW + 16f, sliderH + 16f);
-            if ((Event.current.type == EventType.MouseDown || Event.current.type == EventType.MouseDrag) && Event.current.button == 0 && hitRect.Contains(mousePos))
-            {
-                float newRatio = Mathf.Clamp01((mousePos.x - sliderX) / sliderW);
-                value = minVal + newRatio * (maxVal - minVal);
-                Event.current.Use();
-            }
 
-            // Value Tag
-            _valueLabelStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
-            _valueLabelStyle.fontSize = 12;
-            _valueLabelStyle.fontStyle = FontStyle.Bold;
-            _valueLabelStyle.alignment = TextAnchor.MiddleRight;
-            GUI.Label(new Rect(rect.x + rect.width - valW, rect.y + 4f, valW, 24f), displayVal, _valueLabelStyle);
-            _valueLabelStyle.alignment = TextAnchor.MiddleLeft;
+            switch (_currentEvent.type)
+            {
+                case EventType.MouseDown:
+                    if (_currentEvent.button == 0 && hitRect.Contains(mousePos))
+                    {
+                        GUIUtility.hotControl = controlId;
+                        _activeSliderId = sliderId;
+                        float newRatio = Mathf.Clamp01((mousePos.x - sliderX) / sliderW);
+                        value = minVal + newRatio * (maxVal - minVal);
+                        _currentEvent.Use();
+                    }
+                    break;
+                case EventType.MouseDrag:
+                    if (_currentEvent.button == 0 && (GUIUtility.hotControl == controlId || _activeSliderId == sliderId))
+                    {
+                        float newRatio = Mathf.Clamp01((mousePos.x - sliderX) / sliderW);
+                        value = minVal + newRatio * (maxVal - minVal);
+                        _currentEvent.Use();
+                    }
+                    break;
+                case EventType.MouseUp:
+                    if (_currentEvent.button == 0 && (GUIUtility.hotControl == controlId || _activeSliderId == sliderId))
+                    {
+                        GUIUtility.hotControl = 0;
+                        _activeSliderId = -1;
+                        _currentEvent.Use();
+                    }
+                    break;
+                case EventType.Repaint:
+                    _labelStyle.normal.textColor = Color.white;
+                    _labelStyle.fontSize = 12;
+                    _labelStyle.fontStyle = FontStyle.Bold;
+                    GUI.Label(new Rect(rect.x, rect.y + 4f, labelW, 24f), label, _labelStyle);
+
+                    DrawSolidRect(new Rect(sliderX, sliderY, sliderW, sliderH), new Color(0.12f, 0.15f, 0.2f, 1f));
+
+                    float ratio = Mathf.Clamp01((value - minVal) / (maxVal - minVal));
+                    DrawSolidRect(new Rect(sliderX, sliderY, sliderW * ratio, sliderH), new Color(0.0f, 0.85f, 1.0f, 1f));
+                    DrawBorder(new Rect(sliderX, sliderY, sliderW, sliderH), new Color(0.25f, 0.35f, 0.45f, 0.8f), 1f);
+
+                    // Handle Thumb
+                    float thumbX = sliderX + sliderW * ratio - 6f;
+                    DrawSolidRect(new Rect(thumbX, sliderY - 4f, 12f, sliderH + 8f), Color.white);
+                    DrawBorder(new Rect(thumbX, sliderY - 4f, 12f, sliderH + 8f), new Color(0.0f, 0.85f, 1.0f), 1f);
+
+                    // Value Tag
+                    _valueLabelStyle.normal.textColor = new Color(0.0f, 0.95f, 1.0f);
+                    _valueLabelStyle.fontSize = 12;
+                    _valueLabelStyle.fontStyle = FontStyle.Bold;
+                    _valueLabelStyle.alignment = TextAnchor.MiddleRight;
+                    GUI.Label(new Rect(rect.x + rect.width - valW, rect.y + 4f, valW, 24f), displayVal, _valueLabelStyle);
+                    _valueLabelStyle.alignment = TextAnchor.MiddleLeft;
+                    break;
+            }
 
             return value;
         }
 
         private bool DrawToggle(Rect rect, string label, bool val)
         {
+            int widgetId = _widgetIdCounter++;
             float boxSize = 22f;
             Rect boxRect = new Rect(rect.x + rect.width - boxSize - 10f, rect.y + 2f, boxSize, boxSize);
+            bool hit = rect.Contains(_currentEvent.mousePosition) || boxRect.Contains(_currentEvent.mousePosition);
 
-            _labelStyle.normal.textColor = Color.white;
-            _labelStyle.fontSize = 12;
-            _labelStyle.fontStyle = FontStyle.Bold;
-            GUI.Label(new Rect(rect.x, rect.y + 4f, rect.width - boxSize - 20f, 24f), label, _labelStyle);
-
-            DrawSolidRect(boxRect, val ? new Color(0.0f, 0.55f, 0.7f, 1f) : new Color(0.12f, 0.15f, 0.2f, 1f));
-            DrawBorder(boxRect, val ? new Color(0.0f, 0.95f, 1.0f) : new Color(0.3f, 0.38f, 0.48f), 1.5f);
-
-            if (val)
+            if (_isRepaintEvent)
             {
-                // Inner check dot
-                DrawSolidRect(new Rect(boxRect.x + 4f, boxRect.y + 4f, boxSize - 8f, boxSize - 8f), Color.white);
+                _labelStyle.normal.textColor = Color.white;
+                _labelStyle.fontSize = 12;
+                _labelStyle.fontStyle = FontStyle.Bold;
+                GUI.Label(new Rect(rect.x, rect.y + 4f, rect.width - boxSize - 20f, 24f), label, _labelStyle);
+
+                DrawSolidRect(boxRect, val ? new Color(0.0f, 0.55f, 0.7f, 1f) : new Color(0.12f, 0.15f, 0.2f, 1f));
+                DrawBorder(boxRect, val ? new Color(0.0f, 0.95f, 1.0f) : new Color(0.3f, 0.38f, 0.48f), 1.5f);
+
+                if (val)
+                {
+                    DrawSolidRect(new Rect(boxRect.x + 4f, boxRect.y + 4f, boxSize - 8f, boxSize - 8f), Color.white);
+                }
+                return val;
             }
 
-            if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && (rect.Contains(Event.current.mousePosition) || boxRect.Contains(Event.current.mousePosition)))
+            if (_currentEvent.type == EventType.MouseDown && _currentEvent.button == 0 && hit)
             {
-                val = !val;
-                PlaySound(_clickClip, 0.5f);
-                Event.current.Use();
+                _pressedWidgetId = widgetId;
+                _currentEvent.Use();
+            }
+            else if (_currentEvent.type == EventType.MouseUp && _currentEvent.button == 0 && _pressedWidgetId == widgetId)
+            {
+                _pressedWidgetId = -1;
+                _currentEvent.Use();
+                if (hit)
+                {
+                    val = !val;
+                    PlaySound(_clickClip, 0.5f);
+                }
             }
 
             return val;
@@ -1206,10 +1399,13 @@ namespace FPSFramework.UI
         private float DrawCrosshairColorSelector(float startX, float startY, float totalW)
         {
             float labelW = 200f;
-            _labelStyle.normal.textColor = Color.white;
-            _labelStyle.fontSize = 12;
-            _labelStyle.fontStyle = FontStyle.Bold;
-            GUI.Label(new Rect(startX, startY + 4f, labelW, 22f), "CROSSHAIR COLOR", _labelStyle);
+            if (_isRepaintEvent)
+            {
+                _labelStyle.normal.textColor = Color.white;
+                _labelStyle.fontSize = 12;
+                _labelStyle.fontStyle = FontStyle.Bold;
+                GUI.Label(new Rect(startX, startY + 4f, labelW, 22f), "CROSSHAIR COLOR", _labelStyle);
+            }
 
             float swatchX = startX + labelW + 10f;
             float swatchSize = 24f;
@@ -1217,47 +1413,62 @@ namespace FPSFramework.UI
 
             for (int i = 0; i < CrosshairPalette.Length; i++)
             {
+                int widgetId = _widgetIdCounter++;
                 Rect swRect = new Rect(swatchX + i * (swatchSize + spacing), startY + 2f, swatchSize, swatchSize);
                 bool isSelected = (_tempCrosshairColorIdx == i);
+                bool hit = swRect.Contains(_currentEvent.mousePosition);
 
-                DrawSolidRect(swRect, CrosshairPalette[i]);
-                DrawBorder(swRect, isSelected ? Color.white : new Color(0.15f, 0.2f, 0.25f, 0.8f), isSelected ? 2.5f : 1f);
-
-                if (isSelected)
+                if (_isRepaintEvent)
                 {
-                    // Mini accent border indicator
-                    DrawBorder(new Rect(swRect.x - 2f, swRect.y - 2f, swRect.width + 4f, swRect.height + 4f), new Color(0.0f, 0.95f, 1.0f), 1.5f);
+                    DrawSolidRect(swRect, CrosshairPalette[i]);
+                    DrawBorder(swRect, isSelected ? Color.white : new Color(0.15f, 0.2f, 0.25f, 0.8f), isSelected ? 2.5f : 1f);
+
+                    if (isSelected)
+                    {
+                        DrawBorder(new Rect(swRect.x - 2f, swRect.y - 2f, swRect.width + 4f, swRect.height + 4f), new Color(0.0f, 0.95f, 1.0f), 1.5f);
+                    }
                 }
-
-                if (Event.current.type == EventType.MouseDown && Event.current.button == 0 && swRect.Contains(Event.current.mousePosition))
+                else if (_currentEvent.type == EventType.MouseDown && _currentEvent.button == 0 && hit)
                 {
-                    _tempCrosshairColorIdx = i;
-                    PlaySound(_clickClip, 0.5f);
-                    Event.current.Use();
+                    _pressedWidgetId = widgetId;
+                    _currentEvent.Use();
+                }
+                else if (_currentEvent.type == EventType.MouseUp && _currentEvent.button == 0 && _pressedWidgetId == widgetId)
+                {
+                    _pressedWidgetId = -1;
+                    _currentEvent.Use();
+                    if (hit)
+                    {
+                        _tempCrosshairColorIdx = i;
+                        PlaySound(_clickClip, 0.5f);
+                    }
                 }
             }
 
-            // Live Crosshair Preview Box
-            float previewSize = 44f;
-            float previewX = startX + totalW - previewSize - 10f;
-            float previewY = startY - 8f;
-            Rect prevBox = new Rect(previewX, previewY, previewSize, previewSize);
+            if (_isRepaintEvent)
+            {
+                // Live Crosshair Preview Box
+                float previewSize = 44f;
+                float previewX = startX + totalW - previewSize - 10f;
+                float previewY = startY - 8f;
+                Rect prevBox = new Rect(previewX, previewY, previewSize, previewSize);
 
-            DrawSolidRect(prevBox, new Color(0.08f, 0.1f, 0.14f, 0.95f));
-            DrawBorder(prevBox, new Color(0.3f, 0.4f, 0.5f, 0.8f), 1f);
+                DrawSolidRect(prevBox, new Color(0.08f, 0.1f, 0.14f, 0.95f));
+                DrawBorder(prevBox, new Color(0.3f, 0.4f, 0.5f, 0.8f), 1f);
 
-            // Draw Crosshair Preview Lines inside box
-            Color crossCol = CrosshairPalette[_tempCrosshairColorIdx];
-            float cx = prevBox.x + previewSize * 0.5f;
-            float cy = prevBox.y + previewSize * 0.5f;
-            float gap = 3f;
-            float len = 7f;
-            float th = 2f;
+                // Draw Crosshair Preview Lines inside box
+                Color crossCol = CrosshairPalette[_tempCrosshairColorIdx];
+                float cx = prevBox.x + previewSize * 0.5f;
+                float cy = prevBox.y + previewSize * 0.5f;
+                float gap = 3f;
+                float len = 7f;
+                float th = 2f;
 
-            DrawSolidRect(new Rect(cx - len - gap, cy - th * 0.5f, len, th), crossCol); // Left
-            DrawSolidRect(new Rect(cx + gap, cy - th * 0.5f, len, th), crossCol);         // Right
-            DrawSolidRect(new Rect(cx - th * 0.5f, cy - len - gap, th, len), crossCol); // Top
-            DrawSolidRect(new Rect(cx - th * 0.5f, cy + gap, th, len), crossCol);         // Bottom
+                DrawSolidRect(new Rect(cx - len - gap, cy - th * 0.5f, len, th), crossCol); // Left
+                DrawSolidRect(new Rect(cx + gap, cy - th * 0.5f, len, th), crossCol);         // Right
+                DrawSolidRect(new Rect(cx - th * 0.5f, cy - len - gap, th, len), crossCol); // Top
+                DrawSolidRect(new Rect(cx - th * 0.5f, cy + gap, th, len), crossCol);         // Bottom
+            }
 
             return startY + 30f;
         }

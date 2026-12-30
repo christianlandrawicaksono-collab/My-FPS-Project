@@ -1243,12 +1243,17 @@ namespace FPSFramework.Combat
             _sharedProcShootClip.SetData(data, 0);
         }
 
+        [System.NonSerialized] private GUIStyle _worldLabelStyle;
+
         private void OnGUI()
         {
-            if (!showWorldHP || Camera.main == null || IsDead) return;
+            if (!showWorldHP || IsDead) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            Camera cam = Camera.main;
+            if (cam == null) return;
 
             Vector3 headPos = transform.position + Vector3.up * 2.1f;
-            Vector3 camPos = Camera.main.transform.position;
+            Vector3 camPos = cam.transform.position;
             Vector3 toHead = headPos - camPos;
 
             // Line of sight: sembunyikan jika terhalang dinding/objek lain
@@ -1257,7 +1262,7 @@ namespace FPSFramework.Combat
                 if (!wallHit.transform.IsChildOf(transform) && wallHit.transform != transform) return;
             }
 
-            Vector3 screenPos = Camera.main.WorldToScreenPoint(headPos);
+            Vector3 screenPos = cam.WorldToScreenPoint(headPos);
 
             if (screenPos.z > 0.5f && screenPos.z < 35f)
             {
@@ -1266,16 +1271,19 @@ namespace FPSFramework.Combat
                 float x = screenPos.x - w / 2f;
                 float y = Screen.height - screenPos.y - h;
 
-                GUIStyle style = new GUIStyle(GUI.skin.label)
+                if (_worldLabelStyle == null)
                 {
-                    alignment = TextAnchor.MiddleCenter,
-                    fontSize = 11,
-                    fontStyle = FontStyle.Bold
-                };
-                style.normal.textColor = CurrentHealth > 40f ? new Color(1f, 0.35f, 0.35f) : Color.red;
+                    _worldLabelStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        alignment = TextAnchor.MiddleCenter,
+                        fontSize = 11,
+                        fontStyle = FontStyle.Bold
+                    };
+                }
+                _worldLabelStyle.normal.textColor = CurrentHealth > 40f ? new Color(1f, 0.35f, 0.35f) : Color.red;
 
                 string stateTag = _currentState == EnemyAIState.Attack ? "FIRING" : (_currentState == EnemyAIState.Alert ? "ALERT" : "PATROL");
-                GUI.Label(new Rect(x, y, w, h), $"[ BOT: {CurrentHealth:F0} HP | {stateTag} ]", style);
+                GUI.Label(new Rect(x, y, w, h), $"[ BOT: {CurrentHealth:F0} HP | {stateTag} ]", _worldLabelStyle);
             }
         }
     }

@@ -23,6 +23,12 @@ namespace FPSFramework.Player
 
         private Vector2 _smoothCrosshairScreenPos;
         private bool _isCrosshairPosInitialized = false;
+        private FPSTacticalHUD _tacticalHud;
+        private Camera _mainCamera;
+        [System.NonSerialized] private GUIStyle _labelStyle;
+        private int _lastScreenW;
+        private int _lastScreenH;
+        private float _cachedTotalSpread;
 
         private void Awake()
         {
@@ -35,27 +41,40 @@ namespace FPSFramework.Player
         private void Start()
         {
             _weapon = GetComponentInChildren<FPSWeapon>();
+            _tacticalHud = FindAnyObjectByType<FPSTacticalHUD>();
+            _mainCamera = Camera.main;
+            if (_weapon != null)
+            {
+                _weapon.OnTargetHitEvent += HandleTargetHit;
+            }
         }
 
         private void OnGUI()
         {
-            // Jika FPSTacticalHUD terpasang, biarkan FPSTacticalHUD yang menangani seluruh tampilan modern
-            if (GetComponent<FPSTacticalHUD>() != null) return;
+            // Jika FPSTacticalHUD aktif di mana pun dalam scene, hindari overlap crosshair & HUD debug
+            if (_tacticalHud != null && _tacticalHud.isActiveAndEnabled) return;
             if (!showHUD || movementController == null) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
 
-            if (_weapon == null)
+            if (_labelStyle == null)
             {
-                _weapon = GetComponentInChildren<FPSWeapon>();
+                _labelStyle = new GUIStyle(GUI.skin.label) { richText = true };
             }
 
-            // Panel background di kiri atas
-            GUI.Box(new Rect(15, 15, 300, 260), "Tactical FPS Movement & Gunplay");
+            Color prevColor = GUI.color;
+            Matrix4x4 prevMatrix = GUI.matrix;
 
-            GUILayout.BeginArea(new Rect(25, 45, 280, 220));
+            // Panel background di kiri atas
+            GUI.Box(new Rect(15, 15, 300, 225), "Tactical FPS Movement & Gunplay");
+
+            float lx = 25f;
+            float ly = 45f;
+            float lw = 280f;
 
             // Kecepatan
             float speed = movementController.CurrentHorizontalSpeed;
-            GUILayout.Label($"Speed: <b>{speed:F2} m/s</b> (Max: {movementController.TargetMaxSpeed:F1})");
+            GUI.Label(new Rect(lx, ly, lw, 20f), $"Speed: <b>{speed:F2} m/s</b> (Max: {movementController.TargetMaxSpeed:F1})", _labelStyle);
+            ly += 20f;
 
             // Status Gerak
             string stateStr = "IDLE (Diam)";
@@ -64,12 +83,13 @@ namespace FPSFramework.Player
             else if (movementController.IsWalking) stateStr = "<color=cyan>WALKING (Jalan Pelan/Shift)</color>";
             else if (speed > 0.2f) stateStr = "<color=green>RUNNING (Lari/Default)</color>";
 
-            GUILayout.Label($"State: {stateStr}");
-            GUILayout.Label($"Grounded: {(movementController.IsGrounded ? "YES" : "NO")}");
+            GUI.Label(new Rect(lx, ly, lw, 20f), $"State: {stateStr}", _labelStyle); ly += 20f;
+            GUI.Label(new Rect(lx, ly, lw, 20f), movementController.IsGrounded ? "Grounded: YES" : "Grounded: NO", _labelStyle); ly += 20f;
 
             if (movementController.IsHeadObstructed)
             {
-                GUILayout.Label("<color=red><b>⚠️ HEAD BLOCKED (Forced Crouch)</b></color>");
+                GUI.Label(new Rect(lx, ly, lw, 20f), "<color=red><b>HEAD BLOCKED (Forced Crouch)</b></color>", _labelStyle);
+                ly += 20f;
             }
 
             // Inakurasi Tembakan (CS / Valorant)
@@ -77,76 +97,42 @@ namespace FPSFramework.Player
             string accColor = inaccuracy < 0.05f ? "lime" : (inaccuracy < 0.5f ? "yellow" : "red");
             string accStatus = inaccuracy < 0.05f ? "PERFECT ACCURACY" : (inaccuracy < 0.5f ? "MODERATE SPREAD" : "HIGH RECOIL / SPREAD");
 
-            GUILayout.Label($"Inaccuracy: <color={accColor}><b>{inaccuracy:F2}x</b> ({accStatus})</color>");
+            GUI.Label(new Rect(lx, ly, lw, 20f), $"Inaccuracy: <color={accColor}><b>{inaccuracy:F2}x</b> ({accStatus})</color>", _labelStyle);
+            ly += 20f;
 
             // Status Senjata (Ammo & Reload & Recoil Burst)
             if (_weapon != null)
             {
                 if (_weapon.IsReloading)
                 {
-                    GUILayout.Label("Weapon: <color=yellow><b>RELOADING...</b></color>");
+                    GUI.Label(new Rect(lx, ly, lw, 20f), "Weapon: <color=yellow><b>RELOADING...</b></color>", _labelStyle);
                 }
                 else
                 {
                     string burstText = _weapon.BurstBulletIndex > 0 ? $"<color=orange>Burst: {_weapon.BurstBulletIndex}</color>" : "<color=lime>Tap-Fire (Ready)</color>";
-                    GUILayout.Label($"Ammo: <b><color=white>{_weapon.CurrentAmmo}</color> / 30</b> | {burstText}");
+                    GUI.Label(new Rect(lx, ly, lw, 20f), $"Ammo: <b><color=white>{_weapon.CurrentAmmo}</color> / {_weapon.MagazineSize}</b> | {burstText}", _labelStyle);
                 }
+                ly += 24f;
             }
 
-            GUILayout.Space(4);
-            GUILayout.Label("<size=11>Controls: WASD=Move | Shift=Walk | Ctrl=Crouch | LMB=Fire | R=Reload</size>");
-
-            GUILayout.EndArea();
+            GUI.Label(new Rect(lx, ly, lw, 32f), "<size=11>Controls: WASD=Move | Shift=Walk | Ctrl=Crouch | LMB=Fire | R=Reload</size>", _labelStyle);
 
             // Dynamic Crosshair CS/Valorant Style (4 Lines + Center Gap)
-            DrawDynamicCrosshair(inaccuracy);
+            DrawDynamicCrosshair();
+
+            GUI.matrix = prevMatrix;
+            GUI.color = prevColor;
         }
 
-        private void DrawDynamicCrosshair(float inaccuracy)
+        private void DrawDynamicCrosshair()
         {
             if (_weapon != null && _weapon.IsScoped) return;
 
-            float totalSpread = inaccuracy;
-            if (_weapon != null)
-            {
-                totalSpread += (_weapon.CurrentSpread * 15f) + (_weapon.BurstBulletIndex * 0.035f);
-            }
-
+            float totalSpread = _cachedTotalSpread;
             float baseGap = 6f;
             float gap = baseGap + (totalSpread * 22f); // Gap membesar saat lari / spray
             float length = 10f;
             float thickness = 2f;
-
-            // Hitung perpindahan posisi crosshair jika Follow Recoil aktif (cl_crosshair_recoil 1 ala CS2)
-            Vector2 targetCrosshairPos = new Vector2(Screen.width / 2f, Screen.height / 2f);
-
-            if (followRecoil && _weapon != null)
-            {
-                Camera cam = Camera.main;
-                if (cam != null)
-                {
-                    // Proyeksikan garis bidik raycast 3D langsung ke koordinat 2D layar
-                    Vector3 worldAimPoint = _weapon.GetCurrentRecoilAimPoint(30f);
-                    Vector3 screenPoint = cam.WorldToScreenPoint(worldAimPoint);
-
-                    if (screenPoint.z > 0f)
-                    {
-                        // Konversi Screen Space (0,0 di kiri bawah) ke OnGUI Space (0,0 di kiri atas)
-                        targetCrosshairPos = new Vector2(screenPoint.x, Screen.height - screenPoint.y);
-                    }
-                }
-            }
-
-            if (!_isCrosshairPosInitialized)
-            {
-                _smoothCrosshairScreenPos = targetCrosshairPos;
-                _isCrosshairPosInitialized = true;
-            }
-            else
-            {
-                // Haluskan pergerakan crosshair saat recoil memanjat dan pulih
-                _smoothCrosshairScreenPos = Vector2.Lerp(_smoothCrosshairScreenPos, targetCrosshairPos, Time.deltaTime * followRecoilSnappiness);
-            }
 
             float cx = _smoothCrosshairScreenPos.x;
             float cy = _smoothCrosshairScreenPos.y;
@@ -197,6 +183,8 @@ namespace FPSFramework.Player
                 _hitmarkerTimer -= Time.deltaTime;
             }
 
+            if (_tacticalHud != null && _tacticalHud.isActiveAndEnabled) return;
+
             // Hook listener jika weapon baru ditemukan
             if (_weapon == null)
             {
@@ -205,6 +193,48 @@ namespace FPSFramework.Player
                 {
                     _weapon.OnTargetHitEvent += HandleTargetHit;
                 }
+            }
+
+            if (_mainCamera == null)
+            {
+                _mainCamera = Camera.main;
+            }
+
+            float totalSpread = movementController != null ? movementController.InaccuracyModifier : 0f;
+            if (_weapon != null)
+            {
+                totalSpread += (_weapon.CurrentSpread * 15f) + (_weapon.BurstBulletIndex * 0.035f);
+            }
+            _cachedTotalSpread = totalSpread;
+
+            int screenW = Screen.width;
+            int screenH = Screen.height;
+            if (_lastScreenW != screenW || _lastScreenH != screenH)
+            {
+                _lastScreenW = screenW;
+                _lastScreenH = screenH;
+                _isCrosshairPosInitialized = false;
+            }
+
+            Vector2 targetCrosshairPos = new Vector2(screenW * 0.5f, screenH * 0.5f);
+            if (followRecoil && _weapon != null && _mainCamera != null)
+            {
+                Vector3 worldAimPoint = _weapon.GetCurrentRecoilAimPoint(30f);
+                Vector3 screenPoint = _mainCamera.WorldToScreenPoint(worldAimPoint);
+                if (screenPoint.z > 0f)
+                {
+                    targetCrosshairPos = new Vector2(screenPoint.x, screenH - screenPoint.y);
+                }
+            }
+
+            if (!_isCrosshairPosInitialized)
+            {
+                _smoothCrosshairScreenPos = targetCrosshairPos;
+                _isCrosshairPosInitialized = true;
+            }
+            else if (Time.deltaTime > 0f)
+            {
+                _smoothCrosshairScreenPos = Vector2.Lerp(_smoothCrosshairScreenPos, targetCrosshairPos, 1f - Mathf.Exp(-followRecoilSnappiness * Time.deltaTime));
             }
         }
 

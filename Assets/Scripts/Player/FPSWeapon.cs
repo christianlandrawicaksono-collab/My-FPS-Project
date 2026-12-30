@@ -147,6 +147,12 @@ namespace FPSFramework.Player
         private Renderer[] _cachedWeaponRenderers;
         public float EquipSlideOffsetY { get; set; } = 0f;
         public float DefaultFov => _defaultFov;
+        public float ScopeZoomFov1 => scopeZoomFov1;
+        public float ScopeZoomFov2 => scopeZoomFov2;
+        public float ActiveScopeFov => CurrentScopeStage == SniperScopeStage.Zoom2
+            ? scopeZoomFov2
+            : (CurrentScopeStage == SniperScopeStage.Zoom1 ? scopeZoomFov1 : _defaultFov);
+        public float CurrentScopeMagnification => IsScoped ? (_defaultFov / Mathf.Max(1f, ActiveScopeFov)) : 1f;
 
         public AudioClip ShootSound => shootSound;
         public AudioClip ReloadSound => reloadSound;

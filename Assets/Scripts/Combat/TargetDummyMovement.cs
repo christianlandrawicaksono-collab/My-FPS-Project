@@ -291,29 +291,34 @@ namespace FPSFramework.Combat
             SetMode(nextMode);
         }
 
+        [System.NonSerialized] private GUIStyle _modeBoxStyle;
+
         private void OnGUI()
         {
-            // Notifikasi perubahan mode di layar atas
-            if (_modeNotificationTimer > 0f)
-            {
-                float alpha = Mathf.Clamp01(_modeNotificationTimer / 0.5f);
-                float w = 280f;
-                float h = 32f;
-                float x = (Screen.width - w) / 2f;
-                float y = 95f;
+            if (_modeNotificationTimer <= 0f) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
 
-                GUIStyle style = new GUIStyle(GUI.skin.box)
+            float alpha = Mathf.Clamp01(_modeNotificationTimer / 0.5f);
+            float w = 280f;
+            float h = 32f;
+            float x = (Screen.width - w) / 2f;
+            float y = 95f;
+
+            if (_modeBoxStyle == null)
+            {
+                _modeBoxStyle = new GUIStyle(GUI.skin.box)
                 {
                     alignment = TextAnchor.MiddleCenter,
                     fontSize = 12,
                     fontStyle = FontStyle.Bold
                 };
-                style.normal.textColor = new Color(0.3f, 0.9f, 1f, alpha);
-
-                GUI.color = new Color(1f, 1f, 1f, alpha);
-                GUI.Box(new Rect(x, y, w, h), $"[ {_modeNotificationText} (F4) ]", style);
-                GUI.color = Color.white;
             }
+            _modeBoxStyle.normal.textColor = new Color(0.3f, 0.9f, 1f, alpha);
+
+            Color prevColor = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.Box(new Rect(x, y, w, h), $"[ {_modeNotificationText} (F4) ]", _modeBoxStyle);
+            GUI.color = prevColor;
         }
     }
 }

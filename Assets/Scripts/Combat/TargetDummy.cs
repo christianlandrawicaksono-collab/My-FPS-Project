@@ -206,12 +206,17 @@ namespace FPSFramework.Combat
             }
         }
 
+        [System.NonSerialized] private GUIStyle _worldHpStyle;
+
         private void OnGUI()
         {
-            if (!showWorldHP || Camera.main == null) return;
+            if (!showWorldHP) return;
+            if (Event.current == null || Event.current.type != EventType.Repaint) return;
+            Camera cam = Camera.main;
+            if (cam == null) return;
 
             Vector3 headPos = transform.position + Vector3.up * 2.1f;
-            Vector3 camPos = Camera.main.transform.position;
+            Vector3 camPos = cam.transform.position;
             Vector3 toHead = headPos - camPos;
 
             // Line of sight: sembunyikan teks jika terhalang dinding/objek lain
@@ -220,7 +225,7 @@ namespace FPSFramework.Combat
                 if (!wallHit.transform.IsChildOf(transform) && wallHit.transform != transform) return;
             }
 
-            Vector3 screenPos = Camera.main.WorldToScreenPoint(headPos);
+            Vector3 screenPos = cam.WorldToScreenPoint(headPos);
 
             // Hanya gambar jika berada di depan kamera
             if (screenPos.z > 0.5f && screenPos.z < 35f)
@@ -230,23 +235,25 @@ namespace FPSFramework.Combat
                 float x = screenPos.x - w / 2f;
                 float y = Screen.height - screenPos.y - h;
 
-                // Teks status HP
-                GUIStyle style = new GUIStyle(GUI.skin.label)
+                if (_worldHpStyle == null)
                 {
-                    alignment = TextAnchor.MiddleCenter,
-                    fontSize = 12,
-                    fontStyle = FontStyle.Bold
-                };
+                    _worldHpStyle = new GUIStyle(GUI.skin.label)
+                    {
+                        alignment = TextAnchor.MiddleCenter,
+                        fontSize = 12,
+                        fontStyle = FontStyle.Bold
+                    };
+                }
 
                 if (IsDead)
                 {
-                    style.normal.textColor = Color.yellow;
-                    GUI.Label(new Rect(x, y, w, h), "RESPAWNING...", style);
+                    _worldHpStyle.normal.textColor = Color.yellow;
+                    GUI.Label(new Rect(x, y, w, h), "RESPAWNING...", _worldHpStyle);
                 }
                 else
                 {
-                    style.normal.textColor = CurrentHealth > 30f ? Color.green : Color.red;
-                    GUI.Label(new Rect(x, y, w, h), $"{CurrentHealth:F0} / {maxHealth:F0} HP", style);
+                    _worldHpStyle.normal.textColor = CurrentHealth > 30f ? Color.green : Color.red;
+                    GUI.Label(new Rect(x, y, w, h), $"{CurrentHealth:F0} / {maxHealth:F0} HP", _worldHpStyle);
                 }
             }
         }
