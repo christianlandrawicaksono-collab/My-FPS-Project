@@ -160,6 +160,7 @@ namespace FPSFramework.UI
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
 
             if (_hoverClip == null) _hoverClip = GenerateTone(850f, 0.025f, 0.25f);
             if (_clickClip == null) _clickClip = GenerateTone(1250f, 0.045f, 0.5f);
@@ -482,20 +483,32 @@ namespace FPSFramework.UI
                 FPSCameraController.Instance.InvertY = InvertY;
             }
 
-            // 2. Field of View (FOV)
+            // 2. Field of View (FOV) + sinkronkan ke FPSCameraController & semua FPSWeapon (termasuk AWP)
             Camera mainCam = Camera.main;
             if (mainCam != null)
             {
-                mainCam.fieldOfView = FieldOfView;
+                FPSWeapon activeGun = FPSWeaponManager.Instance != null ? FPSWeaponManager.Instance.ActiveGun : null;
+                if (activeGun == null || !activeGun.IsScoped)
+                {
+                    mainCam.fieldOfView = FieldOfView;
+                }
             }
+            FPSCameraController.Instance?.SetBaseFov(FieldOfView);
+            FPSWeaponManager.Instance?.SyncAllWeaponsDefaultFov(FieldOfView);
             FPSWeaponOverlayCamera overlayCam = FindAnyObjectByType<FPSWeaponOverlayCamera>();
             if (overlayCam != null)
             {
-                overlayCam.SyncCameraFOV(FieldOfView);
+                FPSWeapon activeGun = FPSWeaponManager.Instance != null ? FPSWeaponManager.Instance.ActiveGun : null;
+                if (activeGun == null || !activeGun.IsScoped)
+                {
+                    overlayCam.SyncCameraFOV(FieldOfView);
+                }
             }
 
-            // 3. Audio Volume
-            AudioListener.volume = MasterVolume;
+            // 3. Audio Volume via AudioMixer (hindari double-attenuation AudioListener.volume)
+            AudioListener.volume = 1.0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
+            RuntimeAssetCatalog.ApplyVolumeSettings(MasterVolume, SFXVolume, 1.0f, 1.0f);
 
             // 4. Crosshair Color
             FPSTacticalHUD hud = FindAnyObjectByType<FPSTacticalHUD>();
@@ -1379,7 +1392,8 @@ namespace FPSFramework.UI
             if (clip != null && _audioSource != null)
             {
                 _audioSource.pitch = 1.0f;
-                _audioSource.PlayOneShot(clip, volume * SFXVolume);
+                // Volume diatur oleh AudioMixer group UI & MasterVolume
+                _audioSource.PlayOneShot(clip, volume);
             }
         }
 

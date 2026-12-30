@@ -77,6 +77,7 @@ namespace FPSFramework.Player
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             // Zero-Damage Guard: Kecualikan layer Ignore Raycast dan layer Viewmodel
             int vmLayer = LayerMask.NameToLayer("Viewmodel");
@@ -107,6 +108,7 @@ namespace FPSFramework.Player
             RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
             if (cat != null)
             {
+                RuntimeAssetCatalog.AssignMixerGroup(_audioSource, cat.sfxMixerGroup);
                 if (equipSound == null) equipSound = cat.knifeEquipSound;
                 if (fleshHitSound == null) fleshHitSound = cat.knifeFleshHitSound;
                 if (worldHitSound == null) worldHitSound = cat.knifeWorldHitSound;
@@ -202,6 +204,7 @@ namespace FPSFramework.Player
             if (_activeAnimRoutine != null) StopCoroutine(_activeAnimRoutine);
             _activeAnimRoutine = StartCoroutine(StabAnimationRoutine());
 
+            FPSCameraController.Instance?.AddFovPunch(1.8f);
             ExecuteMeleeHitscan(isHeavyStab: true, stabRange, stabDamage);
         }
 
@@ -325,7 +328,7 @@ namespace FPSFramework.Player
                     // Benturan dinding / lantai / obstacle
                     if (worldHitSound != null)
                     {
-                        AudioSource.PlayClipAtPoint(worldHitSound, hit.point, 0.7f);
+                        RuntimeAssetCatalog.PlayClipAtPoint(worldHitSound, hit.point, 0.7f, RuntimeAssetCatalog.SFXGroup);
                     }
                 }
             }

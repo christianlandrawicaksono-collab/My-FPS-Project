@@ -159,6 +159,7 @@ namespace FPSFramework.Player
             }
             _managerAudioSource.playOnAwake = false;
             _managerAudioSource.spatialBlend = 0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_managerAudioSource, RuntimeAssetCatalog.SFXGroup);
 
             GrenadeCount = startingGrenadeCount;
         }
@@ -751,6 +752,7 @@ namespace FPSFramework.Player
             if (_knifeWeapon != null) _knifeWeapon.AttackLocked = true;
 
             // 2. Animasi Holster (Turunkan senjata lama)
+            // Pisahkan offset slide senjata api (EquipSlideOffsetY) dari UpdateViewmodelAnimation() agar tidak bentrok dengan kickback
             if (currentObj != null)
             {
                 FPSWeapon currentGun = currentObj.GetComponent<FPSWeapon>();
@@ -764,10 +766,20 @@ namespace FPSFramework.Player
                 while (t < halfDur)
                 {
                     t += Time.deltaTime;
-                    currentObj.transform.localPosition = Vector3.Lerp(origPos, downPos, t / halfDur);
+                    float ratio = halfDur > 0.001f ? Mathf.Clamp01(t / halfDur) : 1f;
+                    if (currentGun != null)
+                    {
+                        currentGun.EquipSlideOffsetY = Mathf.Lerp(0f, -0.14f, ratio);
+                    }
+                    else
+                    {
+                        currentObj.transform.localPosition = Vector3.Lerp(origPos, downPos, ratio);
+                    }
                     yield return null;
                 }
-                currentObj.transform.localPosition = origPos;
+
+                if (currentGun != null) currentGun.EquipSlideOffsetY = 0f;
+                else currentObj.transform.localPosition = origPos;
                 currentObj.SetActive(false);
             }
 
@@ -777,10 +789,20 @@ namespace FPSFramework.Player
 
             if (nextObj != null)
             {
+                FPSWeapon nextGun = nextObj.GetComponent<FPSWeapon>();
+                if (nextGun != null) nextGun.EquipSlideOffsetY = -0.14f;
+
                 nextObj.SetActive(true);
                 Vector3 targetPos = nextObj.transform.localPosition;
                 Vector3 startPos = targetPos + Vector3.down * 0.14f;
-                nextObj.transform.localPosition = startPos;
+                if (nextGun == null)
+                {
+                    nextObj.transform.localPosition = startPos;
+                }
+                else
+                {
+                    nextGun.EquipSlideOffsetY = -0.14f;
+                }
 
                 // Mainkan suara equip / foley senjata baru
                 if (ActiveGun != null)
@@ -803,10 +825,20 @@ namespace FPSFramework.Player
                 while (t < halfDur)
                 {
                     t += Time.deltaTime;
-                    nextObj.transform.localPosition = Vector3.Lerp(startPos, targetPos, t / halfDur);
+                    float ratio = halfDur > 0.001f ? Mathf.Clamp01(t / halfDur) : 1f;
+                    if (nextGun != null)
+                    {
+                        nextGun.EquipSlideOffsetY = Mathf.Lerp(-0.14f, 0f, ratio);
+                    }
+                    else
+                    {
+                        nextObj.transform.localPosition = Vector3.Lerp(startPos, targetPos, ratio);
+                    }
                     yield return null;
                 }
-                nextObj.transform.localPosition = targetPos;
+
+                if (nextGun != null) nextGun.EquipSlideOffsetY = 0f;
+                else nextObj.transform.localPosition = targetPos;
             }
 
             // 4. Buka kembali kunci penembakan HANYA jika aksi kombat tidak sedang diblokir
@@ -837,6 +869,17 @@ namespace FPSFramework.Player
             if (_knifeWeapon != null) _knifeWeapon.AttackLocked = blocked;
 
             OnWeaponSwitched?.Invoke(CurrentSlot);
+        }
+
+        public void SyncAllWeaponsDefaultFov(float fov)
+        {
+            if (_rifleGun != null) _rifleGun.SetDefaultFov(fov);
+            if (_sniperGun != null) _sniperGun.SetDefaultFov(fov);
+            if (_secondaryGun != null) _secondaryGun.SetDefaultFov(fov);
+            if (_primaryGun != null && _primaryGun != _rifleGun && _primaryGun != _sniperGun)
+            {
+                _primaryGun.SetDefaultFov(fov);
+            }
         }
 
         private void UpdateActiveGunReference()

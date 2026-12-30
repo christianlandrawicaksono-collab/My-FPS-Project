@@ -2,6 +2,7 @@
 using System.IO;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Audio;
 using FPSFramework.Combat;
 
 namespace FPSFramework.EditorTools
@@ -22,7 +23,7 @@ namespace FPSFramework.EditorTools
             {
                 if (Application.isPlaying) return;
                 RuntimeAssetCatalog existing = AssetDatabase.LoadAssetAtPath<RuntimeAssetCatalog>(AssetPath);
-                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null)
+                if (existing == null || existing.sniperPrefab == null || existing.mixamoBotPrefab == null || existing.roundOneClip == null || existing.mainAudioMixer == null || existing.sfxMixerGroup == null || existing.voiceMixerGroup == null || existing.uiMixerGroup == null)
                 {
                     BuildOrSyncCatalog();
                 }
@@ -45,6 +46,32 @@ namespace FPSFramework.EditorTools
                 catalog = ScriptableObject.CreateInstance<RuntimeAssetCatalog>();
                 AssetDatabase.CreateAsset(catalog, AssetPath);
                 created = true;
+            }
+
+            // Audio Mixer & Groups
+            AudioMixer mixer = Load<AudioMixer>("Assets/Audio/Audio_Mixer/MainAudioMixer.mixer");
+            if (mixer == null)
+            {
+                string[] guids = AssetDatabase.FindAssets("MainAudioMixer t:AudioMixer");
+                if (guids != null && guids.Length > 0)
+                {
+                    mixer = AssetDatabase.LoadAssetAtPath<AudioMixer>(AssetDatabase.GUIDToAssetPath(guids[0]));
+                }
+            }
+            catalog.mainAudioMixer = mixer;
+            if (mixer != null)
+            {
+                catalog.masterMixerGroup = FindExactGroup(mixer, "Master");
+                catalog.sfxMixerGroup = FindExactGroup(mixer, "SFX");
+                catalog.voiceMixerGroup = FindExactGroup(mixer, "Voice");
+                catalog.uiMixerGroup = FindExactGroup(mixer, "UI");
+            }
+            else
+            {
+                catalog.masterMixerGroup = null;
+                catalog.sfxMixerGroup = null;
+                catalog.voiceMixerGroup = null;
+                catalog.uiMixerGroup = null;
             }
 
             // Weapons & Equipment Prefabs
@@ -126,6 +153,23 @@ namespace FPSFramework.EditorTools
             AssetDatabase.SaveAssets();
 
             Debug.Log($"[RuntimeAssetCatalogBuilder] {(created ? "Membuat" : "Menyinkronkan")} {AssetPath} selesai.");
+        }
+
+        private static AudioMixerGroup FindExactGroup(AudioMixer mixer, string groupName)
+        {
+            AudioMixerGroup[] matches = mixer.FindMatchingGroups(groupName);
+            if (matches != null)
+            {
+                for (int i = 0; i < matches.Length; i++)
+                {
+                    if (matches[i] != null && matches[i].name == groupName)
+                    {
+                        return matches[i];
+                    }
+                }
+            }
+            Debug.LogWarning($"[RuntimeAssetCatalogBuilder] AudioMixerGroup '{groupName}' tidak ditemukan di {mixer.name}");
+            return null;
         }
 
         private static T Load<T>(string path) where T : Object

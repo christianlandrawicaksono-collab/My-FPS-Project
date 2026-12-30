@@ -92,10 +92,26 @@ namespace FPSFramework.Player
         private float _targetEyeHeight;
         private float _bobTimer = 0f;
         private Vector3 _originalCameraLocalPos;
+        private Vector3 _currentBobOffset = Vector3.zero;
         private IFPSMovementState _movementState;
+        private bool _hasSeparatePivot = false;
 
         private Vector2 _targetRecoil = Vector2.zero;
         private Vector2 _currentRecoil = Vector2.zero;
+
+        // Micro-Juice (View Punch, Explosion Shake, FOV Punch)
+        private Vector3 _targetViewPunch = Vector3.zero;
+        private Vector3 _currentViewPunch = Vector3.zero;
+        private float _shakeTimer = 0f;
+        private float _shakeDuration = 0f;
+        private float _shakeIntensity = 0f;
+        private Vector3 _currentShakeOffset = Vector3.zero;
+        private float _currentFovPunch = 0f;
+        private float _baseFov = 75f;
+        private Camera _mainCam;
+
+        public float CurrentFovPunch => _currentFovPunch;
+        public float BaseFov => _baseFov;
 
         private void Awake()
         {
@@ -106,10 +122,8 @@ namespace FPSFramework.Player
                 playerBody = transform.root;
             }
 
-            if (cameraPivot == null)
-            {
-                cameraPivot = transform;
-            }
+            // Jangan paksa cameraPivot = transform; bedakan dengan jelas agar crouch eye height tidak tertimpa bob
+            _hasSeparatePivot = cameraPivot != null && cameraPivot != transform;
 
             if (inputReader == null && playerBody != null)
             {
@@ -121,22 +135,32 @@ namespace FPSFramework.Player
                 _movementState = playerBody.GetComponent<IFPSMovementState>();
             }
 
-            Camera cam = GetComponentInChildren<Camera>();
-            if (cam == null && Camera.main != null) cam = Camera.main;
-            if (cam != null && cam.nearClipPlane > 0.03f)
+            _mainCam = GetComponentInChildren<Camera>();
+            if (_mainCam == null && Camera.main != null) _mainCam = Camera.main;
+            if (_mainCam != null)
             {
-                cam.nearClipPlane = 0.03f;
+                if (_mainCam.nearClipPlane > 0.03f) _mainCam.nearClipPlane = 0.03f;
+                _baseFov = _mainCam.fieldOfView;
             }
 
             _originalCameraLocalPos = transform.localPosition;
             _currentEyeHeight = standingEyeHeight;
             _targetEyeHeight = standingEyeHeight;
 
-            Transform targetHeightTransform = cameraPivot != null ? cameraPivot : transform;
-            Vector3 initPos = targetHeightTransform.localPosition;
-            initPos.y = standingEyeHeight;
-            initPos.z = forwardEyeOffset;
-            targetHeightTransform.localPosition = initPos;
+            if (_hasSeparatePivot)
+            {
+                Vector3 initPos = cameraPivot.localPosition;
+                initPos.y = standingEyeHeight;
+                initPos.z = forwardEyeOffset;
+                cameraPivot.localPosition = initPos;
+            }
+            else
+            {
+                Vector3 initPos = transform.localPosition;
+                initPos.y = standingEyeHeight;
+                initPos.z = forwardEyeOffset;
+                transform.localPosition = initPos;
+            }
         }
 
         private void Start()
@@ -162,9 +186,11 @@ namespace FPSFramework.Player
                 return;
             }
 
+            UpdateMicroJuice();
             HandleLookRotation();
             HandleEyeHeightTransition();
             HandleHeadBobbing();
+            ApplyCameraLocalPosition();
         }
 
         /// <summary>
@@ -194,12 +220,107 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
+        /// Sentakan mikro kamera (pitch/yaw/roll) saat terkena damage.
+        /// </summary>
+        public void AddViewPunch(Vector3 eulerPunch)
+        {
+            _targetViewPunch += eulerPunch;
+            _targetViewPunch.x = Mathf.Clamp(_targetViewPunch.x, -8f, 8f);
+            _targetViewPunch.y = Mathf.Clamp(_targetViewPunch.y, -6f, 6f);
+            _targetViewPunch.z = Mathf.Clamp(_targetViewPunch.z, -8f, 8f);
+        }
+
+        /// <summary>
+        /// Guncangan kamera ringan untuk ledakan C4 / granat.
+        /// </summary>
+        public void AddCameraShake(float intensity, float duration)
+        {
+            if (intensity <= 0f || duration <= 0f) return;
+            if (intensity >= _shakeIntensity || _shakeTimer <= 0f)
+            {
+                _shakeIntensity = intensity;
+                _shakeDuration = duration;
+                _shakeTimer = duration;
+            }
+        }
+
+        /// <summary>
+        /// Hentakan FOV singkat (misal saat menembak AWP atau tusukan pisau).
+        /// </summary>
+        public void AddFovPunch(float deltaFov)
+        {
+            _currentFovPunch = Mathf.Clamp(_currentFovPunch + deltaFov, -6f, 8f);
+        }
+
+        /// <summary>
+        /// Menyinkronkan FOV dasar dari menu Settings agar FOV punch non-sniper kembali ke nilai terbaru.
+        /// </summary>
+        public void SetBaseFov(float fov)
+        {
+            _baseFov = fov;
+            if (_mainCam == null) _mainCam = GetComponentInChildren<Camera>() ?? Camera.main;
+            FPSWeapon activeGun = FPSWeaponManager.Instance != null ? FPSWeaponManager.Instance.ActiveGun : null;
+            if (_mainCam != null && (activeGun == null || !activeGun.IsScoped))
+            {
+                _mainCam.fieldOfView = _baseFov + _currentFovPunch;
+            }
+        }
+
+        private void UpdateMicroJuice()
+        {
+            float dt = Time.deltaTime;
+            float punchRecover = 1f - Mathf.Exp(-14f * dt);
+            float punchFollow = 1f - Mathf.Exp(-24f * dt);
+            _targetViewPunch = Vector3.Lerp(_targetViewPunch, Vector3.zero, punchRecover);
+            _currentViewPunch = Vector3.Lerp(_currentViewPunch, _targetViewPunch, punchFollow);
+
+            if (_shakeTimer > 0f)
+            {
+                _shakeTimer = Mathf.Max(0f, _shakeTimer - dt);
+                float ratio = _shakeDuration > 0.001f ? (_shakeTimer / _shakeDuration) : 0f;
+                float amp = _shakeIntensity * ratio * ratio;
+                _currentShakeOffset = new Vector3(
+                    Random.Range(-amp, amp),
+                    Random.Range(-amp, amp),
+                    0f);
+            }
+            else
+            {
+                _currentShakeOffset = Vector3.Lerp(_currentShakeOffset, Vector3.zero, 1f - Mathf.Exp(-18f * dt));
+            }
+
+            _currentFovPunch = Mathf.Lerp(_currentFovPunch, 0f, 1f - Mathf.Exp(-16f * dt));
+            if (Mathf.Abs(_currentFovPunch) < 0.01f) _currentFovPunch = 0f;
+
+            // Terapkan FOV punch untuk senjata non-sniper; sniper mengelola transisi zoom + punch di FPSWeapon.Update()
+            FPSWeapon activeGun = FPSWeaponManager.Instance != null ? FPSWeaponManager.Instance.ActiveGun : null;
+            if (activeGun == null || !activeGun.IsSniper)
+            {
+                if (_mainCam == null) _mainCam = GetComponentInChildren<Camera>() ?? Camera.main;
+                if (_mainCam != null)
+                {
+                    _mainCam.fieldOfView = Mathf.Lerp(_mainCam.fieldOfView, _baseFov + _currentFovPunch, 1f - Mathf.Exp(-24f * dt));
+                }
+            }
+        }
+
+        /// <summary>
         /// Mengatur rotasi mouse: horizontal memutar badan, vertikal memutar pivot kamera.
-        /// Menggabungkan sentakan kamera recoil dengan pemulihan elastis (spring recovery).
+        /// Menggabungkan sentakan kamera recoil dengan pemulihan elastis (spring recovery, exponential damping).
         /// </summary>
         private void HandleLookRotation()
         {
-            if (CameraLookLocked || Cursor.lockState != CursorLockMode.Locked) return;
+            float dt = Time.deltaTime;
+            // Selalu pulihkan recoil spring agar tidak membeku saat terkunci mid-spray
+            _targetRecoil = Vector2.Lerp(_targetRecoil, Vector2.zero, 1f - Mathf.Exp(-recoilRecoverySpeed * dt));
+            _currentRecoil = Vector2.Lerp(_currentRecoil, _targetRecoil, 1f - Mathf.Exp(-recoilSnappiness * dt));
+
+            if (CameraLookLocked || Cursor.lockState != CursorLockMode.Locked)
+            {
+                float lockedPitch = Mathf.Clamp(_currentPitch + _currentRecoil.y + _currentViewPunch.x, minPitchAngle, maxPitchAngle);
+                transform.localRotation = Quaternion.Euler(lockedPitch, _currentRecoil.x + _currentViewPunch.y, _currentViewPunch.z);
+                return;
+            }
 
             Vector2 lookInput = inputReader != null ? inputReader.LookInput : Vector2.zero;
 
@@ -208,18 +329,14 @@ namespace FPSFramework.Player
             float mouseX = lookInput.x * mouseSensitivityX * sensitivityMultiplier;
             float mouseY = lookInput.y * mouseSensitivityY * sensitivityMultiplier * (invertY ? 1f : -1f);
 
-            // 1. Update Recoil Spring Recovery
-            _targetRecoil = Vector2.Lerp(_targetRecoil, Vector2.zero, Time.deltaTime * recoilRecoverySpeed);
-            _currentRecoil = Vector2.Lerp(_currentRecoil, _targetRecoil, Time.deltaTime * recoilSnappiness);
-
-            // 2. Vertikal (Pitch) pada kamera + Recoil Pitch
+            // Vertikal (Pitch) pada kamera + Recoil Pitch + View Punch
             _currentPitch = Mathf.Clamp(_currentPitch + mouseY, minPitchAngle, maxPitchAngle);
-            float finalPitch = Mathf.Clamp(_currentPitch + _currentRecoil.y, minPitchAngle, maxPitchAngle);
-            float finalYawRecoil = _currentRecoil.x;
+            float finalPitch = Mathf.Clamp(_currentPitch + _currentRecoil.y + _currentViewPunch.x, minPitchAngle, maxPitchAngle);
+            float finalYawRecoil = _currentRecoil.x + _currentViewPunch.y;
 
-            transform.localRotation = Quaternion.Euler(finalPitch, finalYawRecoil, 0f);
+            transform.localRotation = Quaternion.Euler(finalPitch, finalYawRecoil, _currentViewPunch.z);
 
-            // 3. Horizontal (Yaw) pada badan karakter
+            // Horizontal (Yaw) pada badan karakter
             if (playerBody != null)
             {
                 playerBody.Rotate(Vector3.up * mouseX);
@@ -227,20 +344,22 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
-        /// Melakukan interpolasi halus posisi Y kamera antara berdiri dan jongkok.
+        /// Melakukan interpolasi halus posisi Y kamera antara berdiri dan jongkok (exponential damping).
         /// </summary>
         private void HandleEyeHeightTransition()
         {
             bool isCrouching = _movementState != null ? _movementState.IsCrouching : (inputReader != null && inputReader.IsCrouchActive);
 
             _targetEyeHeight = isCrouching ? crouchingEyeHeight : standingEyeHeight;
-            _currentEyeHeight = Mathf.Lerp(_currentEyeHeight, _targetEyeHeight, Time.deltaTime * heightTransitionSpeed);
+            _currentEyeHeight = Mathf.Lerp(_currentEyeHeight, _targetEyeHeight, 1f - Mathf.Exp(-heightTransitionSpeed * Time.deltaTime));
 
-            Transform targetHeightTransform = cameraPivot != null ? cameraPivot : transform;
-            Vector3 pos = targetHeightTransform.localPosition;
-            pos.y = _currentEyeHeight;
-            pos.z = forwardEyeOffset;
-            targetHeightTransform.localPosition = pos;
+            if (_hasSeparatePivot && cameraPivot != null)
+            {
+                Vector3 pos = cameraPivot.localPosition;
+                pos.y = _currentEyeHeight;
+                pos.z = forwardEyeOffset;
+                cameraPivot.localPosition = pos;
+            }
         }
 
         /// <summary>
@@ -248,7 +367,11 @@ namespace FPSFramework.Player
         /// </summary>
         private void HandleHeadBobbing()
         {
-            if (!enableHeadBob) return;
+            if (!enableHeadBob)
+            {
+                _currentBobOffset = Vector3.zero;
+                return;
+            }
 
             bool isGrounded = _movementState == null || _movementState.IsGrounded;
             float speed = _movementState != null ? _movementState.CurrentHorizontalSpeed : 0f;
@@ -259,17 +382,25 @@ namespace FPSFramework.Player
                 float bobFreq = isWalking ? bobWalkSpeed : bobRunSpeed;
                 float bobAmount = isWalking ? bobWalkAmount : bobRunAmount;
 
-                _bobTimer += Time.deltaTime * bobFreq;
+                _bobTimer = (_bobTimer + Time.deltaTime * bobFreq) % (Mathf.PI * 4f);
                 float bobOffsetY = Mathf.Sin(_bobTimer) * bobAmount;
                 float bobOffsetX = Mathf.Cos(_bobTimer * 0.5f) * (bobAmount * 0.5f);
 
-                transform.localPosition = new Vector3(_originalCameraLocalPos.x + bobOffsetX, _originalCameraLocalPos.y + bobOffsetY, _originalCameraLocalPos.z);
+                _currentBobOffset = new Vector3(bobOffsetX, bobOffsetY, 0f);
             }
             else
             {
                 _bobTimer = 0f;
-                transform.localPosition = Vector3.Lerp(transform.localPosition, _originalCameraLocalPos, Time.deltaTime * 6f);
+                _currentBobOffset = Vector3.Lerp(_currentBobOffset, Vector3.zero, 1f - Mathf.Exp(-6f * Time.deltaTime));
             }
+        }
+
+        private void ApplyCameraLocalPosition()
+        {
+            Vector3 basePos = _hasSeparatePivot
+                ? _originalCameraLocalPos
+                : new Vector3(_originalCameraLocalPos.x, _currentEyeHeight, forwardEyeOffset);
+            transform.localPosition = basePos + _currentBobOffset + _currentShakeOffset;
         }
 
         /// <summary>
@@ -304,6 +435,11 @@ namespace FPSFramework.Player
         public void SetPitch(float pitch)
         {
             _currentPitch = Mathf.Clamp(pitch, minPitchAngle, maxPitchAngle);
+            _targetRecoil = Vector2.zero;
+            _currentRecoil = Vector2.zero;
+            _targetViewPunch = Vector3.zero;
+            _currentViewPunch = Vector3.zero;
+            _currentFovPunch = 0f;
             transform.localRotation = Quaternion.Euler(_currentPitch, 0f, 0f);
         }
     }

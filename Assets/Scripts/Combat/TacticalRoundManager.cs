@@ -95,6 +95,7 @@ namespace FPSFramework.Combat
 
             _audioSource = gameObject.AddComponent<AudioSource>();
             _audioSource.playOnAwake = false;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
 
             GenerateProceduralSounds();
         }

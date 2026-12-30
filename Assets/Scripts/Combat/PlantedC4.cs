@@ -131,6 +131,7 @@ namespace FPSFramework.Combat
             _audioSource.minDistance = 3.0f;
             _audioSource.maxDistance = 50.0f;
             _audioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             _indicatorLight = gameObject.AddComponent<Light>();
             _indicatorLight.type = LightType.Point;
@@ -342,8 +343,20 @@ namespace FPSFramework.Combat
             src.clip = _sharedExplosionClip;
             src.spatialBlend = 0.5f;
             src.volume = 1.0f;
+            RuntimeAssetCatalog.AssignMixerGroup(src, RuntimeAssetCatalog.SFXGroup);
             src.Play();
             Destroy(soundObj, 5.0f);
+
+            // 1b. Camera shake masif berbasis jarak saat C4 meledak
+            if (FPSCameraController.Instance != null)
+            {
+                float distToCam = Vector3.Distance(FPSCameraController.Instance.transform.position, blastCenter);
+                if (distToCam < 50f)
+                {
+                    float falloff = 1f - Mathf.Clamp01(distToCam / 50f);
+                    FPSCameraController.Instance.AddCameraShake(0.28f * falloff, 0.75f);
+                }
+            }
 
             // 2. Visual Ledakan Raksasa
             SpawnMegaBlastVFX(blastCenter);

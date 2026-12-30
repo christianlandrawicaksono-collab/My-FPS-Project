@@ -83,6 +83,7 @@ namespace FPSFramework.Combat
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
 
             if (_buySuccessClip == null) _buySuccessClip = GenerateBuySuccessClip();
             if (_buyErrorClip == null) _buyErrorClip = GenerateBuyErrorClip();

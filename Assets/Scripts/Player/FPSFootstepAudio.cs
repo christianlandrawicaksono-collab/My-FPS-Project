@@ -1,4 +1,5 @@
 using UnityEngine;
+using FPSFramework.Combat;
 
 namespace FPSFramework.Player
 {
@@ -59,15 +60,21 @@ namespace FPSFramework.Player
         [Tooltip("Audio klip saat mendarat. Jika kosong, sistem otomatis membuat audio sintetis berkualitas tinggi.")]
         [SerializeField] private AudioClip customLandClip;
 
-        // Komponen internal
+        // Komponen internal (2 source bergantian untuk langkah + 1 source landing agar tail audio tidak bermutasi)
         private AudioSource _audioSource;
+        private AudioSource _footstepSourceB;
+        private AudioSource _landAudioSource;
+        private bool _useSecondFootstepSource;
         private IFPSMovementState _movementState;
+        private FPSInputReader _inputReader;
 
         // Tracking state
         private float _distanceAccumulator;
         private bool _wasGroundedLastFrame = true;
         private float _airTimer;
         private bool _isLeftFoot;
+        private int _lastCustomClipIndex = -1;
+        private int _lastProceduralClipIndex = -1;
 
         // Procedural Audio Clips (Fallback otomatis)
         private AudioClip[] _proceduralFootsteps;
@@ -75,16 +82,16 @@ namespace FPSFramework.Player
 
         private void Awake()
         {
-            // Konfigurasi AudioSource
-            _audioSource = GetComponent<AudioSource>();
-            if (_audioSource == null)
-            {
-                _audioSource = gameObject.AddComponent<AudioSource>();
-            }
+            // Dedicated AudioSources khusus langkah & mendarat agar pitch/pan tidak pernah
+            // memutasi tail aktif atau bentrok dengan AudioSource milik FPSTacticalHUD / FPSWeaponManager.
+            _audioSource = gameObject.AddComponent<AudioSource>();
+            ConfigureSource(_audioSource);
 
-            _audioSource.playOnAwake = false;
-            _audioSource.loop = false;
-            _audioSource.spatialBlend = 0f; // 2D flat untuk sensasi first-person jernih di telinga player
+            _footstepSourceB = gameObject.AddComponent<AudioSource>();
+            ConfigureSource(_footstepSourceB);
+
+            _landAudioSource = gameObject.AddComponent<AudioSource>();
+            ConfigureSource(_landAudioSource);
 
             // Cari IFPSMovementState
             if (movementStateProvider != null && movementStateProvider is IFPSMovementState providerState)
@@ -96,8 +103,26 @@ namespace FPSFramework.Player
                 _movementState = GetComponent<IFPSMovementState>() ?? GetComponentInParent<IFPSMovementState>();
             }
 
+            _inputReader = GetComponent<FPSInputReader>() ?? GetComponentInParent<FPSInputReader>();
+
             // Buat procedural fallback clips jika klip kustom tidak ada
             GenerateProceduralAudioClips();
+        }
+
+        private void ConfigureSource(AudioSource src)
+        {
+            src.playOnAwake = false;
+            src.loop = false;
+            src.spatialBlend = 0f; // 2D flat untuk sensasi first-person jernih di telinga player
+            RuntimeAssetCatalog.AssignMixerGroup(src, RuntimeAssetCatalog.SFXGroup);
+        }
+
+        private void Start()
+        {
+            var sfxGroup = RuntimeAssetCatalog.SFXGroup;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, sfxGroup);
+            RuntimeAssetCatalog.AssignMixerGroup(_footstepSourceB, sfxGroup);
+            RuntimeAssetCatalog.AssignMixerGroup(_landAudioSource, sfxGroup);
         }
 
         private void OnDestroy()
@@ -154,8 +179,9 @@ namespace FPSFramework.Player
         /// </summary>
         private void HandleFootstepCycle()
         {
-            // Mekanik Silent Walk CS/Valorant: menahan Shift membuat langkah 100% hening
-            if (enableSilentWalk && _movementState.IsWalking)
+            // Mekanik Silent Walk CS/Valorant: menahan Shift (baik berdiri maupun Crouch + Shift) membuat langkah 100% hening
+            bool isSilentWalkHeld = _movementState.IsWalking || (_movementState.IsCrouching && _inputReader != null && _inputReader.IsWalkActive);
+            if (enableSilentWalk && isSilentWalkHeld)
             {
                 _distanceAccumulator = 0f;
                 return;
@@ -197,14 +223,19 @@ namespace FPSFramework.Player
                 baseVolume *= crouchVolumeMultiplier;
             }
 
+            // Gunakan AudioSource bergantian agar pitch/panStereo langkah baru tidak mengubah ekor langkah sebelumnya
+            _useSecondFootstepSource = !_useSecondFootstepSource;
+            AudioSource targetSource = _useSecondFootstepSource ? _footstepSourceB : _audioSource;
+            if (targetSource == null) return;
+
             // Bergantian kaki kiri dan kanan untuk variasi subtle nada
             _isLeftFoot = !_isLeftFoot;
             float footPitchOffset = _isLeftFoot ? -0.02f : 0.02f;
             float randomPitch = Random.Range(-pitchVariation, pitchVariation);
 
-            _audioSource.pitch = 1f + footPitchOffset + randomPitch;
-            _audioSource.panStereo = _isLeftFoot ? -0.06f : 0.06f; // Sentuhan stereo halus kaki kiri & kanan
-            _audioSource.PlayOneShot(clipToPlay, baseVolume);
+            targetSource.pitch = 1f + footPitchOffset + randomPitch;
+            targetSource.panStereo = _isLeftFoot ? -0.06f : 0.06f; // Sentuhan stereo halus kaki kiri & kanan
+            targetSource.PlayOneShot(clipToPlay, baseVolume);
         }
 
         /// <summary>
@@ -213,28 +244,42 @@ namespace FPSFramework.Player
         private void PlayLandingSound()
         {
             AudioClip landClip = GetLandClip();
-            if (landClip == null) return;
+            if (landClip == null || _landAudioSource == null) return;
 
-            _audioSource.pitch = Random.Range(0.96f, 1.04f);
-            _audioSource.panStereo = 0f;
-            _audioSource.PlayOneShot(landClip, landVolume);
+            _landAudioSource.pitch = Random.Range(0.96f, 1.04f);
+            _landAudioSource.panStereo = 0f;
+            _landAudioSource.PlayOneShot(landClip, landVolume);
         }
 
         private AudioClip GetFootstepClip()
         {
             if (customFootstepClips != null && customFootstepClips.Length > 0)
             {
-                int idx = Random.Range(0, customFootstepClips.Length);
+                int idx = PickNonRepeatingIndex(customFootstepClips.Length, ref _lastCustomClipIndex);
                 return customFootstepClips[idx];
             }
 
             if (_proceduralFootsteps != null && _proceduralFootsteps.Length > 0)
             {
-                int idx = Random.Range(0, _proceduralFootsteps.Length);
+                int idx = PickNonRepeatingIndex(_proceduralFootsteps.Length, ref _lastProceduralClipIndex);
                 return _proceduralFootsteps[idx];
             }
 
             return null;
+        }
+
+        private static int PickNonRepeatingIndex(int length, ref int lastIndex)
+        {
+            if (length <= 1)
+            {
+                lastIndex = 0;
+                return 0;
+            }
+
+            int idx = Random.Range(0, length - 1);
+            if (idx >= lastIndex && lastIndex >= 0) idx++;
+            lastIndex = idx;
+            return idx;
         }
 
         private AudioClip GetLandClip()

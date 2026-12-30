@@ -12,6 +12,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cf65ffea4a94e6c4ab3086115f244ded, type: 3}
   m_Name: RuntimeAssetCatalog
   m_EditorClassIdentifier: Assembly-CSharp::FPSFramework.Combat.RuntimeAssetCatalog
+  mainAudioMixer: {fileID: 24100000, guid: ad03d0225aaf686479f5f5d9e250c7ab, type: 2}
+  masterMixerGroup: {fileID: 24300002, guid: ad03d0225aaf686479f5f5d9e250c7ab, type: 2}
+  sfxMixerGroup: {fileID: -6604781803099338748, guid: ad03d0225aaf686479f5f5d9e250c7ab, type: 2}
+  voiceMixerGroup: {fileID: -1906211026032876836, guid: ad03d0225aaf686479f5f5d9e250c7ab, type: 2}
+  uiMixerGroup: {fileID: 465569381151752998, guid: ad03d0225aaf686479f5f5d9e250c7ab, type: 2}
   sniperPrefab: {fileID: 5691221565810594762, guid: 5b4bf7865302836479cde98d6a24ddcc, type: 3}
   awpOpticPrefab: {fileID: 7338076092227914347, guid: 7e09f0a460d1cb742a44a649b0445d24, type: 3}
   awpMuzzlePrefab: {fileID: 4111674085935905952, guid: 70ceb7939acd3444aa68f68bcedb9362, type: 3}

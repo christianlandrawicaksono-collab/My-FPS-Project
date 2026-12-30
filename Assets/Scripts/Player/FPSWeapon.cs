@@ -142,9 +142,11 @@ namespace FPSFramework.Player
 
         public static event System.Action<SniperScopeStage> OnSniperScopeChanged;
 
-        private float _defaultFov = 80f;
+        private float _defaultFov = 75f;
         private Coroutine _boltRoutine;
         private Renderer[] _cachedWeaponRenderers;
+        public float EquipSlideOffsetY { get; set; } = 0f;
+        public float DefaultFov => _defaultFov;
 
         public AudioClip ShootSound => shootSound;
         public AudioClip ReloadSound => reloadSound;
@@ -303,6 +305,7 @@ namespace FPSFramework.Player
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f; // 2D sound for weapon viewmodel
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             _inputReader = GetComponentInParent<FPSInputReader>();
             _movementState = GetComponentInParent<IFPSMovementState>();
@@ -342,7 +345,14 @@ namespace FPSFramework.Player
             FixWeaponMaterials();
 
             if (playerCamera == null) playerCamera = Camera.main;
-            if (playerCamera != null) _defaultFov = playerCamera.fieldOfView;
+            if (FPSFramework.UI.FPSMenuManager.Instance != null)
+            {
+                _defaultFov = FPSFramework.UI.FPSMenuManager.Instance.FieldOfView;
+            }
+            else if (playerCamera != null)
+            {
+                _defaultFov = playerCamera.fieldOfView;
+            }
             _cachedWeaponRenderers = GetComponentsInChildren<Renderer>(true);
         }
 
@@ -352,12 +362,18 @@ namespace FPSFramework.Player
             RuntimeAssetCatalog cat = RuntimeAssetCatalog.Current;
             if (cat != null)
             {
+                RuntimeAssetCatalog.AssignMixerGroup(_audioSource, cat.sfxMixerGroup);
                 if (shootSound == null) shootSound = cat.rifleShootSound;
                 if (reloadSound == null) reloadSound = cat.rifleReloadSound;
                 if (bulletImpactSound == null) bulletImpactSound = cat.bulletImpactSound;
                 if (headshotSound == null) headshotSound = cat.headshotSound;
                 if (fleshHitSound == null) fleshHitSound = cat.fleshHitSound;
                 if (equipSound == null) equipSound = cat.rifleEquipSound;
+            }
+
+            if (FPSFramework.UI.FPSMenuManager.Instance != null)
+            {
+                _defaultFov = FPSFramework.UI.FPSMenuManager.Instance.FieldOfView;
             }
         }
 
@@ -366,6 +382,7 @@ namespace FPSFramework.Player
             CancelReload();
             ResetMuzzleFlash();
             _kickbackOffset = Vector3.zero;
+            EquipSlideOffsetY = 0f;
             if (_originalLocalPos != Vector3.zero)
             {
                 transform.localPosition = _originalLocalPos;
@@ -378,6 +395,7 @@ namespace FPSFramework.Player
             ResetScope();
             CancelReload();
             ResetMuzzleFlash();
+            EquipSlideOffsetY = 0f;
             if (_boltRoutine != null)
             {
                 StopCoroutine(_boltRoutine);
@@ -416,14 +434,15 @@ namespace FPSFramework.Player
 
         private void Update()
         {
-            // Transisi FOV kamera teropong sniper taktis
+            // Transisi FOV kamera teropong sniper taktis (exponential damping + FOV punch)
             if (isSniper && playerCamera != null)
             {
                 float targetFov = _defaultFov;
                 if (CurrentScopeStage == SniperScopeStage.Zoom1) targetFov = scopeZoomFov1;
                 else if (CurrentScopeStage == SniperScopeStage.Zoom2) targetFov = scopeZoomFov2;
 
-                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov, Time.deltaTime * 24f);
+                float fovPunch = _cameraController != null ? _cameraController.CurrentFovPunch : 0f;
+                playerCamera.fieldOfView = Mathf.Lerp(playerCamera.fieldOfView, targetFov + fovPunch, 1f - Mathf.Exp(-24f * Time.deltaTime));
             }
 
             HandleRecovery();
@@ -486,23 +505,9 @@ namespace FPSFramework.Player
                 movePenalty = _movementState.InaccuracyModifier * movementInaccuracyMultiplier;
             }
 
-            if (isSniper)
+            CurrentSpread = ComputeCurrentSpread(movePenalty);
+            if (!isSniper)
             {
-                if (!IsScoped)
-                {
-                    // Noscope: Inakurasi masif ala CS2
-                    CurrentSpread = noscopeInaccuracy + movePenalty * 1.5f;
-                }
-                else
-                {
-                    // Scoped: Jika bergerak, ada penalty. Jika diam (counter-strafe), laser pin-point (baseSpread)
-                    bool isMoving = _movementState != null && _movementState.InaccuracyModifier > 0.04f;
-                    CurrentSpread = isMoving ? (scopedMoveInaccuracy + movePenalty) : baseSpread;
-                }
-            }
-            else
-            {
-                CurrentSpread = baseSpread + _currentSprayBloom + movePenalty;
                 _currentSprayBloom = Mathf.Min(_currentSprayBloom + sprayIncreasePerShot, maxSpraySpread);
             }
 
@@ -525,6 +530,10 @@ namespace FPSFramework.Player
                 float pitchKick = -cameraPitchKick * Random.Range(0.85f, 1.15f);
                 float yawKick = Random.Range(-cameraYawKick, cameraYawKick);
                 _cameraController.AddRecoilKick(new Vector2(yawKick, pitchKick));
+                if (isSniper)
+                {
+                    _cameraController.AddFovPunch(3.2f);
+                }
             }
 
             // Terapkan viewmodel kickback
@@ -649,7 +658,7 @@ namespace FPSFramework.Player
                     // Tumbukan dinding / lantai / lingkungan umum
                     if (bulletImpactSound != null)
                     {
-                        AudioSource.PlayClipAtPoint(bulletImpactSound, hit.point, 0.8f);
+                        RuntimeAssetCatalog.PlayClipAtPoint(bulletImpactSound, hit.point, 0.8f, RuntimeAssetCatalog.SFXGroup);
                     }
 
                     // Spawn Impact Sparks (pooled)
@@ -787,6 +796,33 @@ namespace FPSFramework.Player
             _reloadRoutine = null;
         }
 
+        private float ComputeCurrentSpread(float movePenalty)
+        {
+            if (isSniper)
+            {
+                if (!IsScoped)
+                {
+                    // Noscope: Inakurasi masif ala CS2
+                    return noscopeInaccuracy + movePenalty * 1.5f;
+                }
+
+                // Scoped: Jika bergerak, ada penalty. Jika diam (counter-strafe), laser pin-point (baseSpread)
+                bool isMoving = _movementState != null && _movementState.InaccuracyModifier > 0.04f;
+                return isMoving ? (scopedMoveInaccuracy + movePenalty) : baseSpread;
+            }
+
+            return baseSpread + _currentSprayBloom + movePenalty;
+        }
+
+        public void SetDefaultFov(float fov)
+        {
+            _defaultFov = fov;
+            if (isSniper && !IsScoped && playerCamera != null)
+            {
+                playerCamera.fieldOfView = _defaultFov;
+            }
+        }
+
         private void HandleRecovery()
         {
             // Reset recoil spray pattern kembali ke peluru pertama jika pemain menjeda tembakan
@@ -795,23 +831,24 @@ namespace FPSFramework.Player
                 BurstBulletIndex = 0;
             }
 
-            // Pulihkan spray offset & bloom secara bertahap saat tidak menembak
+            // Pulihkan spray offset & bloom secara bertahap saat tidak menembak (exponential damping)
             if (Time.time > _nextFireTime)
             {
-                CurrentSprayOffset = Vector2.Lerp(CurrentSprayOffset, Vector2.zero, Time.deltaTime * sprayRecoverySpeed);
+                CurrentSprayOffset = Vector2.Lerp(CurrentSprayOffset, Vector2.zero, 1f - Mathf.Exp(-sprayRecoverySpeed * Time.deltaTime));
                 _currentSprayBloom = Mathf.MoveTowards(_currentSprayBloom, 0f, sprayRecoverySpeed * Time.deltaTime);
             }
 
-            // Selalu perbarui CurrentSpread secara real-time setiap frame
+            // Selalu perbarui CurrentSpread secara real-time tanpa menimpa aturan AWP
             float movePenalty = (_movementState != null) ? _movementState.InaccuracyModifier * movementInaccuracyMultiplier : 0f;
-            CurrentSpread = baseSpread + _currentSprayBloom + movePenalty;
+            CurrentSpread = ComputeCurrentSpread(movePenalty);
         }
 
         private void UpdateViewmodelAnimation()
         {
-            // Kembalikan sentakan recoil kembali ke posisi default (0, 0, 0)
-            _kickbackOffset = Vector3.Lerp(_kickbackOffset, Vector3.zero, Time.deltaTime * kickbackReturnSpeed);
-            transform.localPosition = _originalLocalPos + _kickbackOffset;
+            // Kembalikan sentakan recoil kembali ke posisi default (exponential damping)
+            // dan gabungkan offset slide holster/equip dari FPSWeaponManager agar tidak saling menimpa.
+            _kickbackOffset = Vector3.Lerp(_kickbackOffset, Vector3.zero, 1f - Mathf.Exp(-kickbackReturnSpeed * Time.deltaTime));
+            transform.localPosition = _originalLocalPos + _kickbackOffset + new Vector3(0f, EquipSlideOffsetY, 0f);
         }
 
         public bool IsAmmoFull() => CurrentAmmo >= magazineSize && ReserveAmmo >= maxReserveAmmo;
@@ -846,6 +883,7 @@ namespace FPSFramework.Player
             CurrentSprayOffset = Vector2.zero;
             CurrentSpread = baseSpread;
             _kickbackOffset = Vector3.zero;
+            EquipSlideOffsetY = 0f;
         }
 
         /// <summary>
@@ -1109,7 +1147,14 @@ namespace FPSFramework.Player
             CurrentSpread = baseSpread;
 
             if (playerCamera == null) playerCamera = Camera.main;
-            if (playerCamera != null) _defaultFov = playerCamera.fieldOfView;
+            if (FPSFramework.UI.FPSMenuManager.Instance != null)
+            {
+                _defaultFov = FPSFramework.UI.FPSMenuManager.Instance.FieldOfView;
+            }
+            else if (playerCamera != null)
+            {
+                _defaultFov = playerCamera.fieldOfView;
+            }
             _cachedWeaponRenderers = GetComponentsInChildren<Renderer>(true);
         }
 

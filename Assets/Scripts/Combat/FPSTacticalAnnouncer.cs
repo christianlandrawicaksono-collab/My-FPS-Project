@@ -93,6 +93,7 @@ namespace FPSFramework.Combat
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f; // 2D Full Stereo Audio
             _audioSource.priority = 0;      // Prioritas Tertinggi di Sound Engine
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.VoiceGroup);
 
             if (_sharedRadioClickClip == null) _sharedRadioClickClip = GenerateRadioClick();
             LoadAudioClips();

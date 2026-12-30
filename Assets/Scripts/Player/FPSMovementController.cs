@@ -206,13 +206,28 @@ namespace FPSFramework.Player
         /// </summary>
         private void UpdateGroundStatus()
         {
-            bool ccGrounded = controller.isGrounded;
+            if (controller == null || !controller.enabled)
+            {
+                _isGrounded = false;
+                _coyoteTimer = 0f;
+                return;
+            }
 
-            // Ground detection presisi: kombinasi raycast ke bawah dan spherecast
-            // Memastikan skinWidth (0.08m) CharacterController terjembatani sempurna dengan collider lantai
+            bool ccGrounded = controller.isGrounded;
+            float minWalkableNormalY = Mathf.Cos(controller.slopeLimit * Mathf.Deg2Rad);
+
+            // Ground detection presisi: mulai dari atas kaki agar tidak start overlap lantai
+            // dan validasi normal.y terhadap slopeLimit agar dinding vertikal tidak dianggap tanah.
             Vector3 rayOrigin = transform.position + Vector3.up * 0.25f;
-            bool rayGrounded = Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit groundHit, 0.40f, groundLayers, QueryTriggerInteraction.Ignore);
-            bool sphereGrounded = Physics.SphereCast(rayOrigin, controller.radius * 0.7f, Vector3.down, out RaycastHit sphereHit, 0.30f, groundLayers, QueryTriggerInteraction.Ignore);
+            bool rayGrounded = Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit groundHit, 0.32f, groundLayers, QueryTriggerInteraction.Ignore)
+                && groundHit.normal.y >= minWalkableNormalY;
+
+            float sphereRadius = Mathf.Max(0.05f, controller.radius * 0.7f);
+            float castClearance = 0.10f;
+            Vector3 sphereOrigin = transform.position + Vector3.up * (sphereRadius + castClearance);
+            float sphereCastDist = castClearance + controller.skinWidth + 0.05f;
+            bool sphereGrounded = Physics.SphereCast(sphereOrigin, sphereRadius, Vector3.down, out RaycastHit sphereHit, sphereCastDist, groundLayers, QueryTriggerInteraction.Ignore)
+                && sphereHit.normal.y >= minWalkableNormalY;
 
             _isGrounded = ccGrounded || ((rayGrounded || sphereGrounded) && _verticalVelocity <= 0.2f);
 
@@ -232,6 +247,8 @@ namespace FPSFramework.Player
         /// </summary>
         private void HandleCrouch()
         {
+            if (controller == null || !controller.enabled) return;
+
             bool wantsToCrouch = inputReader != null && inputReader.IsCrouchActive;
 
             // Selalu cek apakah volume berdiri penuh di atas kepala terhalang rintangan
@@ -245,12 +262,13 @@ namespace FPSFramework.Player
 
             _isCrouching = wantsToCrouch;
 
-            // Interpolasi ukuran CharacterController
+            // Interpolasi ukuran CharacterController (exponential damping, frame-rate independent)
             float targetHeight = _isCrouching ? crouchHeight : standingHeight;
             Vector3 targetCenter = _isCrouching ? crouchCenter : standingCenter;
+            float crouchBlend = 1f - Mathf.Exp(-crouchTransitionSpeed * Time.deltaTime);
 
-            _currentColliderHeight = Mathf.Lerp(_currentColliderHeight, targetHeight, Time.deltaTime * crouchTransitionSpeed);
-            _currentColliderCenter = Vector3.Lerp(_currentColliderCenter, targetCenter, Time.deltaTime * crouchTransitionSpeed);
+            _currentColliderHeight = Mathf.Lerp(_currentColliderHeight, targetHeight, crouchBlend);
+            _currentColliderCenter = Vector3.Lerp(_currentColliderCenter, targetCenter, crouchBlend);
 
             controller.height = _currentColliderHeight;
             controller.center = _currentColliderCenter;
@@ -344,8 +362,12 @@ namespace FPSFramework.Player
 
             if (_isGrounded)
             {
-                // Jika sedang mengerem atau counter-strafe (berubah arah tajam), gunakan groundDeceleration
-                bool isCounterStrafing = Vector3.Dot(_horizontalVelocity.normalized, targetVelocity.normalized) < 0.1f && !isBraking;
+                // Start dari diam (sqrMagnitude <= 0.001) & belok 90 derajat (dot >= -0.1) pakai groundAcceleration (50).
+                // Pengereman atau counter-strafe berlawanan arah (dot < -0.1) pakai groundDeceleration (65).
+                bool isCounterStrafing = !isBraking
+                    && _horizontalVelocity.sqrMagnitude > 0.001f
+                    && targetVelocity.sqrMagnitude > 0.001f
+                    && Vector3.Dot(_horizontalVelocity.normalized, targetVelocity.normalized) < -0.1f;
                 accelRate = (isBraking || isCounterStrafing) ? groundDeceleration : groundAcceleration;
             }
             else
@@ -401,8 +423,16 @@ namespace FPSFramework.Player
         /// </summary>
         private void ApplyFinalMovement()
         {
+            if (controller == null || !controller.enabled) return;
+
             Vector3 finalMove = _horizontalVelocity + Vector3.up * _verticalVelocity;
-            controller.Move(finalMove * Time.deltaTime);
+            CollisionFlags flags = controller.Move(finalMove * Time.deltaTime);
+
+            // Reset kecepatan vertikal ke atas saat kepala membentur atap agar tidak menempel
+            if ((flags & CollisionFlags.Above) != 0 && _verticalVelocity > 0f)
+            {
+                _verticalVelocity = 0f;
+            }
         }
 
 #if UNITY_EDITOR

@@ -162,6 +162,17 @@ namespace FPSFramework.Combat
             // 1. Audio Ledakan Spatial 3D
             PlayExplosionSound(blastCenter);
 
+            // 1b. Camera shake ringan berbasis jarak
+            if (FPSCameraController.Instance != null)
+            {
+                float distToCam = Vector3.Distance(FPSCameraController.Instance.transform.position, blastCenter);
+                if (distToCam < 22f)
+                {
+                    float falloff = 1f - Mathf.Clamp01(distToCam / 22f);
+                    FPSCameraController.Instance.AddCameraShake(0.14f * falloff, 0.38f);
+                }
+            }
+
             // 2. Visual Ledakan (Light Flash, Fireball, Sparks, Shockwave)
             SpawnExplosionVFX(blastCenter);
 
@@ -241,6 +252,7 @@ namespace FPSFramework.Combat
             src.rolloffMode = AudioRolloffMode.Logarithmic;
             src.volume = 1.0f;
             src.pitch = Random.Range(0.95f, 1.05f); // Variasi pitch natural
+            RuntimeAssetCatalog.AssignMixerGroup(src, RuntimeAssetCatalog.SFXGroup);
             src.Play();
 
             Destroy(soundObj, 3.5f);

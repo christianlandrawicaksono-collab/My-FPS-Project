@@ -42,6 +42,7 @@ namespace FPSFramework.Combat
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0.8f; // 3D sound
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             GenerateClickAudio();
         }

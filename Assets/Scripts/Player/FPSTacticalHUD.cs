@@ -149,6 +149,7 @@ namespace FPSFramework.Player
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             // Buat tekstur 1x1 untuk menggambar bar & kotak solid
             _pixelTex = new Texture2D(1, 1);
@@ -235,6 +236,11 @@ namespace FPSFramework.Player
         private void HandlePlayerDamaged(Vector3 dir)
         {
             _damageFlashTimer = 0.35f;
+
+            // Micro view-punch saat terkena damage (arah lateral acak ringan + sentakan pitch ke atas)
+            float pitchPunch = Random.Range(-2.4f, -1.2f);
+            float rollPunch = Random.Range(-2.2f, 2.2f);
+            FPSCameraController.Instance?.AddViewPunch(new Vector3(pitchPunch, 0f, rollPunch));
         }
 
         private void Update()

@@ -188,6 +188,7 @@ namespace FPSFramework.Combat
             }
             _audioSource.playOnAwake = false;
             _audioSource.spatialBlend = 0.9f;
+            RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.SFXGroup);
 
             SetupMuzzleLight();
             GenerateProceduralShootSound();

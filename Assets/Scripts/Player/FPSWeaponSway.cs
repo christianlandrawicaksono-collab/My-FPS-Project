@@ -89,8 +89,10 @@ namespace FPSFramework.Player
         // Internal State
         private Vector3 _initialLocalPos;
         private Quaternion _initialLocalRot;
+        private Transform _playerRoot;
         private IFPSMovementState _movementState;
         private Transform _cameraTransform;
+        private readonly RaycastHit[] _wallHitBuffer = new RaycastHit[16];
 
         private float _bobTimer;
         private float _currentJumpDip;
@@ -108,19 +110,10 @@ namespace FPSFramework.Player
 
             _movementState = GetComponentInParent<IFPSMovementState>();
             _cameraTransform = transform.parent != null ? transform.parent : (Camera.main != null ? Camera.main.transform : null);
+            _playerRoot = transform.root;
 
-            // Exclude Player layer and Ignore Raycast to prevent detecting the player's own body
-            Transform rootPlayer = transform.root;
-            if (rootPlayer != null)
-            {
-                wallObstacleLayers &= ~(1 << rootPlayer.gameObject.layer);
-                Collider[] rootCols = rootPlayer.GetComponentsInChildren<Collider>();
-                foreach (var c in rootCols)
-                {
-                    wallObstacleLayers &= ~(1 << c.gameObject.layer);
-                }
-            }
-
+            // Jangan hapus layer Default (0) dari wallObstacleLayers!
+            // Self-collider pemain disaring per-hit via IsChildOf(_playerRoot) di SphereCastNonAlloc.
             int ignoreRaycastLayer = LayerMask.NameToLayer("Ignore Raycast");
             if (ignoreRaycastLayer >= 0)
             {
@@ -134,15 +127,26 @@ namespace FPSFramework.Player
             }
         }
 
-        private void LateUpdate()
+        private bool IsSwayInputBlocked()
         {
-            UpdatePositionSway();
-            UpdateRotationSway();
+            FPSFramework.Combat.GameStateCoordinator coord = FPSFramework.Combat.GameStateCoordinator.ExistingInstance;
+            if (coord != null && coord.IsCameraLookLocked)
+            {
+                return true;
+            }
+            return Cursor.lockState != CursorLockMode.Locked;
         }
 
-        private void UpdatePositionSway()
+        private void LateUpdate()
         {
-            Vector2 mouseDelta = inputReader != null ? inputReader.LookInput : Vector2.zero;
+            bool inputBlocked = IsSwayInputBlocked();
+            UpdatePositionSway(inputBlocked);
+            UpdateRotationSway(inputBlocked);
+        }
+
+        private void UpdatePositionSway(bool inputBlocked)
+        {
+            Vector2 mouseDelta = (!inputBlocked && inputReader != null) ? inputReader.LookInput : Vector2.zero;
 
             // 1. Mouse Position Sway (Inertia tertinggal berlawanan arah gerakan)
             float swayX = Mathf.Clamp(-mouseDelta.x * swayAmount, -maxSwayDistance, maxSwayDistance);
@@ -150,19 +154,19 @@ namespace FPSFramework.Player
             Vector3 targetSwayPos = new Vector3(swayX, swayY, 0f);
 
             // 2. Bobbing (Langkah Kaki & Nafas)
-            Vector3 targetBobPos = CalculateBobbing();
+            Vector3 targetBobPos = CalculateBobbing(inputBlocked);
 
-            // 3. Jump / Fall Dip
+            // 3. Jump / Fall Dip (exponential damping)
             if (_movementState != null && !_movementState.IsGrounded)
             {
-                _currentJumpDip = Mathf.Lerp(_currentJumpDip, -jumpDipAmount, Time.deltaTime * 6f);
+                _currentJumpDip = Mathf.Lerp(_currentJumpDip, -jumpDipAmount, 1f - Mathf.Exp(-6f * Time.deltaTime));
             }
             else
             {
-                _currentJumpDip = Mathf.Lerp(_currentJumpDip, 0f, Time.deltaTime * 10f);
+                _currentJumpDip = Mathf.Lerp(_currentJumpDip, 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
             }
 
-            // 4. Wall Collision Retraction (Anti-Clipping)
+            // 4. Wall Collision Retraction (Anti-Clipping, skip self-collider pemain tanpa menghapus layer Default)
             float targetRetraction = 0f;
             if (enableWallRetraction)
             {
@@ -176,9 +180,24 @@ namespace FPSFramework.Player
                     Vector3 rayOrigin = _cameraTransform.position + (_cameraTransform.right * 0.12f) - (_cameraTransform.up * 0.04f);
                     Vector3 rayDir = _cameraTransform.forward;
 
-                    if (Physics.SphereCast(rayOrigin, 0.08f, rayDir, out RaycastHit wallHit, wallDetectionDistance, wallObstacleLayers, QueryTriggerInteraction.Ignore))
+                    int hitCount = Physics.SphereCastNonAlloc(rayOrigin, 0.08f, rayDir, _wallHitBuffer, wallDetectionDistance, wallObstacleLayers, QueryTriggerInteraction.Ignore);
+                    float closestDist = float.MaxValue;
+                    bool foundWall = false;
+                    for (int i = 0; i < hitCount; i++)
                     {
-                        float hitDist = Mathf.Max(0.01f, wallHit.distance);
+                        Collider col = _wallHitBuffer[i].collider;
+                        if (col == null) continue;
+                        if (_playerRoot != null && col.transform.IsChildOf(_playerRoot)) continue;
+                        if (_wallHitBuffer[i].distance < closestDist)
+                        {
+                            closestDist = _wallHitBuffer[i].distance;
+                            foundWall = true;
+                        }
+                    }
+
+                    if (foundWall)
+                    {
+                        float hitDist = Mathf.Max(0.01f, closestDist);
                         if (hitDist < wallDetectionDistance)
                         {
                             float penetration = wallDetectionDistance - hitDist;
@@ -188,7 +207,7 @@ namespace FPSFramework.Player
                 }
             }
 
-            _currentWallRetraction = Mathf.Lerp(_currentWallRetraction, targetRetraction, Time.deltaTime * retractionSmoothSpeed);
+            _currentWallRetraction = Mathf.Lerp(_currentWallRetraction, targetRetraction, 1f - Mathf.Exp(-retractionSmoothSpeed * Time.deltaTime));
 
             Vector3 wallOffset = new Vector3(
                 _currentWallRetraction * 0.04f,
@@ -197,13 +216,13 @@ namespace FPSFramework.Player
             );
 
             Vector3 finalTargetPos = _initialLocalPos + targetSwayPos + targetBobPos + new Vector3(0f, _currentJumpDip, 0f) + wallOffset;
-            transform.localPosition = Vector3.Lerp(transform.localPosition, finalTargetPos, Time.deltaTime * positionSmoothSpeed);
+            transform.localPosition = Vector3.Lerp(transform.localPosition, finalTargetPos, 1f - Mathf.Exp(-positionSmoothSpeed * Time.deltaTime));
         }
 
-        private void UpdateRotationSway()
+        private void UpdateRotationSway(bool inputBlocked)
         {
-            Vector2 mouseDelta = inputReader != null ? inputReader.LookInput : Vector2.zero;
-            Vector2 moveInput = inputReader != null ? inputReader.MoveInput : Vector2.zero;
+            Vector2 mouseDelta = (!inputBlocked && inputReader != null) ? inputReader.LookInput : Vector2.zero;
+            Vector2 moveInput = (!inputBlocked && inputReader != null) ? inputReader.MoveInput : Vector2.zero;
 
             // 1. Mouse Rotation Sway
             float pitch = Mathf.Clamp(mouseDelta.y * rotationSwayAmount, -maxRotationSwayAngle, maxRotationSwayAngle);
@@ -221,20 +240,26 @@ namespace FPSFramework.Player
             Quaternion targetRotation = Quaternion.Euler(pitch, yaw, roll);
             Quaternion finalTargetRot = _initialLocalRot * targetRotation * wallRotation;
 
-            transform.localRotation = Quaternion.Slerp(transform.localRotation, finalTargetRot, Time.deltaTime * rotationSmoothSpeed);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, finalTargetRot, 1f - Mathf.Exp(-rotationSmoothSpeed * Time.deltaTime));
         }
 
-        private Vector3 CalculateBobbing()
+        private Vector3 CalculateBobbing(bool inputBlocked)
         {
+            if (inputBlocked)
+            {
+                return Vector3.zero;
+            }
+
             float speedRatio = _movementState != null ? _movementState.SpeedRatio : 0f;
             bool isGrounded = _movementState == null || _movementState.IsGrounded;
             bool isWalking = _movementState != null && _movementState.IsWalking;
+            const float bobWrap = Mathf.PI * 4f;
 
             if (isGrounded && speedRatio > 0.05f)
             {
                 // Bergerak (Walk / Run)
                 float currentBobSpeed = isWalking ? walkBobSpeed : runBobSpeed;
-                _bobTimer += Time.deltaTime * currentBobSpeed;
+                _bobTimer = (_bobTimer + Time.deltaTime * currentBobSpeed) % bobWrap;
 
                 // Figure-8 pattern: horizontal gelombang tunggal, vertikal gelombang ganda (2 langkah per siklus)
                 float bobX = Mathf.Sin(_bobTimer) * (bobAmountX * speedRatio);
@@ -245,7 +270,7 @@ namespace FPSFramework.Player
             else
             {
                 // Idle Breathing halus
-                _bobTimer += Time.deltaTime * idleBreathSpeed;
+                _bobTimer = (_bobTimer + Time.deltaTime * idleBreathSpeed) % bobWrap;
                 float breathX = Mathf.Sin(_bobTimer * 0.5f) * (idleBreathAmount * 0.5f);
                 float breathY = Mathf.Sin(_bobTimer) * idleBreathAmount;
 
