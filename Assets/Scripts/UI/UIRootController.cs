@@ -1,0 +1,109 @@
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace FPSFramework.UI
+{
+    /// <summary>
+    /// Root controller untuk uGUI Canvas utama Project Retake (1920x1080, Scale With Screen Size, match = 0.5).
+    /// Menjamin satu EventSystem dengan InputSystemUIInputModule dan koordinasi antara Main Menu & Radial Buy Wheel.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class UIRootController : MonoBehaviour
+    {
+        public static UIRootController Instance { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatic()
+        {
+            Instance = null;
+        }
+
+        [Header("Core References")]
+        [SerializeField] private UIThemeConfig theme;
+        [SerializeField] private Canvas rootCanvas;
+        [SerializeField] private CanvasScaler canvasScaler;
+        [SerializeField] private UIAudioPlayer audioPlayer;
+        [SerializeField] private TacticalMainMenuView mainMenuView;
+        [SerializeField] private RadialBuyWheelView buyWheelView;
+
+        public UIThemeConfig Theme => theme != null ? theme : UIThemeConfig.Current;
+        public TacticalMainMenuView MainMenuView => mainMenuView;
+        public RadialBuyWheelView BuyWheelView => buyWheelView;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+
+            if (theme == null) theme = UIThemeConfig.Current;
+            EnsureCanvasConfiguration();
+            EnsureEventSystem();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public void WireReferences(
+            UIThemeConfig config,
+            Canvas canvas,
+            CanvasScaler scaler,
+            UIAudioPlayer audio,
+            TacticalMainMenuView menuView,
+            RadialBuyWheelView wheelView)
+        {
+            theme = config;
+            rootCanvas = canvas;
+            canvasScaler = scaler;
+            audioPlayer = audio;
+            mainMenuView = menuView;
+            buyWheelView = wheelView;
+        }
+
+        private void EnsureCanvasConfiguration()
+        {
+            if (rootCanvas == null) rootCanvas = GetComponent<Canvas>();
+            if (rootCanvas != null)
+            {
+                rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            }
+
+            if (canvasScaler == null) canvasScaler = GetComponent<CanvasScaler>();
+            if (canvasScaler != null)
+            {
+                canvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                canvasScaler.referenceResolution = new Vector2(1920f, 1080f);
+                canvasScaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+                canvasScaler.matchWidthOrHeight = 0.5f;
+            }
+        }
+
+        private static void EnsureEventSystem()
+        {
+            EventSystem es = FindAnyObjectByType<EventSystem>();
+            if (es == null)
+            {
+                GameObject esGo = new GameObject("EventSystem");
+                es = esGo.AddComponent<EventSystem>();
+            }
+
+            StandaloneInputModule legacyModule = es.GetComponent<StandaloneInputModule>();
+            if (legacyModule != null)
+            {
+                Destroy(legacyModule);
+            }
+
+            if (es.GetComponent<InputSystemUIInputModule>() == null)
+            {
+                es.gameObject.AddComponent<InputSystemUIInputModule>();
+            }
+        }
+    }
+}

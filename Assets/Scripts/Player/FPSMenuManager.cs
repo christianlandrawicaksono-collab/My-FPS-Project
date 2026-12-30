@@ -287,9 +287,13 @@ namespace FPSFramework.UI
 
             if (!escPressed) return;
 
-            // Satu pintu ESC: tutup Buy Menu terlebih dahulu jika terbuka, tanpa memicu Pause di frame yang sama
+            // Satu pintu ESC: jika Radial Buy Wheel berada di Tier 2 -> kembali ke Tier 1 dulu, lalu tutup Buy Menu jika di Tier 1
             if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen)
             {
+                if (RadialBuyWheelView.Instance != null && RadialBuyWheelView.Instance.TryHandleCancel())
+                {
+                    return;
+                }
                 FPSEconomyManager.Instance.CloseBuyMenu();
                 return;
             }
@@ -681,8 +685,16 @@ namespace FPSFramework.UI
             GUI.color = prevColor;
         }
 
+        private bool IsUguiMainMenuActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.MainMenuView != null && root.MainMenuView.isActiveAndEnabled;
+        }
+
         private void DrawMainMenu()
         {
+            if (IsUguiMainMenuActive()) return;
+
             float startX = 64f;
             float startY = 100f;
 

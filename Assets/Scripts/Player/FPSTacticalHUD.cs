@@ -627,7 +627,9 @@ namespace FPSFramework.Player
             }
 
             bool isRepaint = e.type == EventType.Repaint;
-            bool isBuyMenuOpen = FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen;
+            bool hasUguiBuyWheel = RadialBuyWheelView.Instance != null && RadialBuyWheelView.Instance.isActiveAndEnabled;
+            bool isUguiBuyWheelOpen = hasUguiBuyWheel && RadialBuyWheelView.Instance.IsOpen;
+            bool isBuyMenuOpen = !hasUguiBuyWheel && FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen;
 
             // Seluruh elemen non-interaktif hanya digambar pada EventType.Repaint
             if (!isRepaint && !isBuyMenuOpen) return;
@@ -651,8 +653,11 @@ namespace FPSFramework.Player
                     DrawFloatingDamageNumbers();
                 }
 
-                // 2. Gambar Crosshair & Follow Recoil & Hitmarker
-                DrawCrosshairAndHitmarker();
+                // 2. Gambar Crosshair & Follow Recoil & Hitmarker (sembunyikan saat uGUI Buy Wheel terbuka)
+                if (!isUguiBuyWheelOpen)
+                {
+                    DrawCrosshairAndHitmarker();
+                }
 
                 // 3. Gambar HUD Pojok Kiri Bawah (Health, Armor, Cash)
                 DrawHealthWidget();

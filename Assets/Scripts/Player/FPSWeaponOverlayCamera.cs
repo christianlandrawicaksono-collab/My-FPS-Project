@@ -46,6 +46,12 @@ namespace FPSFramework.Player
         {
             // Pastikan sinkronisasi kamera terpasang dengan benar pada awal scene
             EnsureCameraStackRegistered();
+
+            // Sembunyikan viewmodel selama Main Menu aktif
+            if (FPSFramework.UI.FPSMenuManager.Instance != null && FPSFramework.UI.FPSMenuManager.Instance.IsMainMenuActive)
+            {
+                SetOverlayVisible(false);
+            }
         }
 
         private void LateUpdate()

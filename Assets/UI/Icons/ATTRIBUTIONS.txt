@@ -1,0 +1,22 @@
+UI Icon Attributions (Game-icons.net, CC BY 3.0)
+Source: https://game-icons.net/
+
+- icon_kevlar.png: kevlar-vest by Skoll (https://game-icons.net/)
+- icon_helmet.png: helmet by sbed (https://game-icons.net/)
+- icon_kevlar_helmet.png: kevlar by sbed (https://game-icons.net/)
+- icon_defuse_kit.png: scissors by Lorc (https://game-icons.net/)
+- icon_smg.png: mp5 by Skoll (https://game-icons.net/)
+- icon_awp.png: lee-enfield by Skoll (https://game-icons.net/)
+- icon_pistol.png: revolver by Skoll (https://game-icons.net/)
+- icon_knife.png: bowie-knife by Skoll (https://game-icons.net/)
+- icon_ammo.png: ammo-box by sbed (https://game-icons.net/)
+- icon_grenade.png: grenade by Lorc (https://game-icons.net/)
+- icon_c4.png: dynamite by Delapouite (https://game-icons.net/)
+- icon_headshot.png: crosshair by Delapouite (https://game-icons.net/)
+- icon_skull.png: skull-crossed-bones by Lorc (https://game-icons.net/)
+- icon_gear.png: shield by sbed (https://game-icons.net/)
+- icon_lock.png: padlock by Lorc (https://game-icons.net/)
+- icon_quick_buy.png: lightning-tear by Lorc (https://game-icons.net/)
+
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
