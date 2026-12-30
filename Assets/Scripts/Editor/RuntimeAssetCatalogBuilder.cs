@@ -85,7 +85,7 @@ namespace FPSFramework.EditorTools
             catalog.c4FallbackFbx = Load<GameObject>("Assets/Models/Props/Explosives/Models/Dynamite_Multi.fbx");
 
             // Bot & Arena Assets
-            catalog.mixamoBotPrefab = Load<GameObject>("Assets/Models/Characters/Mixamo/Idle.fbx");
+            catalog.mixamoBotPrefab = Load<GameObject>("Assets/Models/Characters/Mixamo/Base/Idle.fbx");
             catalog.botAnimatorController = Load<RuntimeAnimatorController>("Assets/Models/Characters/Mixamo/Player_AnimatorController.controller");
             catalog.woodBrightMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_bright.mat");
             catalog.woodDarkMat = Load<Material>("Assets/Models/Props/WoodCrates/Materials/Wood_dark.mat");
