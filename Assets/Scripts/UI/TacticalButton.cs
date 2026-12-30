@@ -123,11 +123,20 @@ namespace FPSFramework.UI
         public void SetLabels(string title, string subtitle = "")
         {
             if (titleText != null) titleText.text = title;
+            bool hasSub = !string.IsNullOrEmpty(subtitle);
             if (subtitleText != null)
             {
-                bool hasSub = !string.IsNullOrEmpty(subtitle);
                 subtitleText.gameObject.SetActive(hasSub);
                 if (hasSub) subtitleText.text = subtitle;
+            }
+            if (titleText != null)
+            {
+                RectTransform tRt = titleText.rectTransform;
+                tRt.anchorMin = new Vector2(0f, hasSub ? 0.44f : 0f);
+                tRt.anchorMax = new Vector2(1f, 1f);
+                tRt.offsetMin = Vector2.zero;
+                tRt.offsetMax = Vector2.zero;
+                titleText.alignment = hasSub ? TextAlignmentOptions.Left : TextAlignmentOptions.Center;
             }
         }
 

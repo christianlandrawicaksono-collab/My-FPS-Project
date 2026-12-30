@@ -51,6 +51,7 @@ namespace FPSFramework.Player
 
         // World Interaction & UI / System Input Values
         public bool IsInteractHeld { get; private set; }
+        public bool IsScoreboardHeld { get; private set; }
         public bool BuyMenuTriggered { get; private set; }
         public bool CancelTriggered { get; private set; }
         public bool DebugTelemetryTriggered { get; private set; }
@@ -185,6 +186,7 @@ namespace FPSFramework.Player
             IsFireHeld = false;
             IsScopeHeld = false;
             IsInteractHeld = false;
+            IsScoreboardHeld = false;
             _crouchToggleState = false;
             _walkToggleState = false;
             IsCrouchActive = false;
@@ -222,6 +224,17 @@ namespace FPSFramework.Player
 
             // Buy Menu toggle ('B') aktif saat match view & waktu berjalan
             BuyMenuTriggered = isInMatchView && kb != null && kb.bKey.wasPressedThisFrame;
+
+            // Tab Scoreboard (hold TAB): tidak memblokir gerak/tembak, otomatis mati saat Pause/MainMenu/BuyMenu
+            bool canShowScoreboard = coord == null
+                ? isInMatchView
+                : (coord.IsInMatchView &&
+                   (coord.CurrentState == GameState.FreezeTime ||
+                    coord.CurrentState == GameState.Active ||
+                    coord.CurrentState == GameState.RoundEnd ||
+                    coord.CurrentState == GameState.Dead ||
+                    coord.CurrentState == GameState.MatchOver));
+            IsScoreboardHeld = canShowScoreboard && kb != null && kb.tabKey.isPressed;
 
             // 2. Movement Inputs
             if (movementLocked)

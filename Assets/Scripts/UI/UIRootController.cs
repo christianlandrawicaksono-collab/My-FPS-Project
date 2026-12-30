@@ -27,10 +27,20 @@ namespace FPSFramework.UI
         [SerializeField] private UIAudioPlayer audioPlayer;
         [SerializeField] private TacticalMainMenuView mainMenuView;
         [SerializeField] private RadialBuyWheelView buyWheelView;
+        [SerializeField] private MatchSetupView matchSetupView;
+        [SerializeField] private SettingsView settingsView;
+        [SerializeField] private ControlsManualView controlsManualView;
+        [SerializeField] private PauseMenuView pauseMenuView;
+        [SerializeField] private ScoreboardView scoreboardView;
 
         public UIThemeConfig Theme => theme != null ? theme : UIThemeConfig.Current;
         public TacticalMainMenuView MainMenuView => mainMenuView;
         public RadialBuyWheelView BuyWheelView => buyWheelView;
+        public MatchSetupView MatchSetupView => matchSetupView;
+        public SettingsView SettingsView => settingsView;
+        public ControlsManualView ControlsManualView => controlsManualView;
+        public PauseMenuView PauseMenuView => pauseMenuView;
+        public ScoreboardView ScoreboardView => scoreboardView;
 
         private void Awake()
         {
@@ -65,6 +75,20 @@ namespace FPSFramework.UI
             audioPlayer = audio;
             mainMenuView = menuView;
             buyWheelView = wheelView;
+        }
+
+        public void WireOverlayViews(
+            MatchSetupView setupView,
+            SettingsView setView,
+            ControlsManualView ctrlView,
+            PauseMenuView pauseView,
+            ScoreboardView sbView)
+        {
+            matchSetupView = setupView;
+            settingsView = setView;
+            controlsManualView = ctrlView;
+            pauseMenuView = pauseView;
+            scoreboardView = sbView;
         }
 
         private void EnsureCanvasConfiguration()

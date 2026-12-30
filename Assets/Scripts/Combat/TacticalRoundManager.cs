@@ -70,6 +70,7 @@ namespace FPSFramework.Combat
         private FPSMovementController _playerMovement;
         private FPSWeapon _playerWeapon;
         private readonly List<EnemyHumanoidAI> _activeBots = new List<EnemyHumanoidAI>();
+        public IReadOnlyList<EnemyHumanoidAI> ActiveBots => _activeBots;
         private float _matchOverEnteredTime = -99f;
 
         // Audio (cached static so match restarts never leak procedural clips)
@@ -370,6 +371,7 @@ namespace FPSFramework.Combat
 
             FPSEconomyManager.Instance?.ResetForNewMatch();
             FPSTacticalAnnouncer.Instance?.ResetQueueAndState();
+            MatchStatsTracker.ExistingInstance?.ResetForNewMatch();
 
             if (_playerHealth != null)
             {

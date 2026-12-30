@@ -33,6 +33,14 @@ namespace FPSFramework.Player
             set => autoRespawn = value;
         }
 
+        public static event Action OnAnyPlayerDied;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            OnAnyPlayerDied = null;
+        }
+
         public event Action<float, float> OnHealthChanged; // current, max
         public event Action<float, float> OnArmorChanged;  // current, max
         public event Action<Vector3> OnDamaged;           // hitDirection
@@ -136,6 +144,7 @@ namespace FPSFramework.Player
             IsDead = true;
             GameStateCoordinator.ExistingInstance?.SetPlayerDead(true);
             OnDied?.Invoke();
+            OnAnyPlayerDied?.Invoke();
 
             if (autoRespawn)
             {

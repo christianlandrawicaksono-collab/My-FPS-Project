@@ -65,6 +65,7 @@ namespace FPSFramework.Combat
         public static event System.Action<EnemyHumanoidAI, Vector3> OnAnyEnemyShot;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemyDied;
         public static event System.Action<EnemyHumanoidAI, KillCause, bool> OnAnyEnemyEliminated;
+        public static event System.Action<EnemyHumanoidAI> OnAnyBotEliminatedPlayer;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemySpawned;
         public static event System.Action<EnemyHumanoidAI> OnAnyEnemyDespawned;
         public static GameObject ActiveDroppedC4 { get; private set; }
@@ -83,6 +84,7 @@ namespace FPSFramework.Combat
         private static void ResetStaticDroppedC4()
         {
             ActiveDroppedC4 = null;
+            OnAnyBotEliminatedPlayer = null;
         }
 
         public float CurrentHealth { get; private set; }
@@ -708,7 +710,12 @@ namespace FPSFramework.Combat
                 PlayerHealth pHealth = hits[i].collider.GetComponentInParent<PlayerHealth>();
                 if (pHealth != null)
                 {
+                    bool wasAlive = !pHealth.IsDead;
                     pHealth.TakeDamage(damagePerShot, HitboxType.Body, hits[i].point, shootDir);
+                    if (wasAlive && pHealth.IsDead)
+                    {
+                        OnAnyBotEliminatedPlayer?.Invoke(this);
+                    }
                 }
                 break;
             }

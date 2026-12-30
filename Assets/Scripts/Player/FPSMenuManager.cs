@@ -84,6 +84,8 @@ namespace FPSFramework.UI
         public float FieldOfView { get; private set; } = 75f;
         public float MasterVolume { get; private set; } = 1.0f;
         public float SFXVolume { get; private set; } = 1.0f;
+        public float VoiceVolume { get; private set; } = 1.0f;
+        public float UIVolume { get; private set; } = 1.0f;
         public int CrosshairColorIndex { get; private set; } = 0;
 
         // Palet Warna Crosshair Kompetitif
@@ -113,6 +115,59 @@ namespace FPSFramework.UI
         private int _tempTargetWins = 3;
         private BotDifficulty _tempBotDifficulty = BotDifficulty.Tactical;
 
+        // Public draft accessors for uGUI screens (Batch 5.2.2)
+        public int TempTargetWins
+        {
+            get => _tempTargetWins;
+            set => _tempTargetWins = (value == 5 || value == 9) ? value : 3;
+        }
+        public BotDifficulty TempBotDifficulty
+        {
+            get => _tempBotDifficulty;
+            set => _tempBotDifficulty = System.Enum.IsDefined(typeof(BotDifficulty), value) ? value : BotDifficulty.Tactical;
+        }
+        public float TempSensitivity
+        {
+            get => _tempSensitivity;
+            set => _tempSensitivity = Mathf.Clamp(value, 0.2f, 4.0f);
+        }
+        public bool TempInvertY
+        {
+            get => _tempInvertY;
+            set => _tempInvertY = value;
+        }
+        public float TempFOV
+        {
+            get => _tempFOV;
+            set => _tempFOV = Mathf.Clamp(value, 60f, 100f);
+        }
+        public float TempMasterVol
+        {
+            get => _tempMasterVol;
+            set => _tempMasterVol = Mathf.Clamp01(value);
+        }
+        public float TempSFXVol
+        {
+            get => _tempSFXVol;
+            set => _tempSFXVol = Mathf.Clamp01(value);
+        }
+        public float TempVoiceVol
+        {
+            get => _tempVoiceVol;
+            set => _tempVoiceVol = Mathf.Clamp01(value);
+        }
+        public float TempUIVol
+        {
+            get => _tempUIVol;
+            set => _tempUIVol = Mathf.Clamp01(value);
+        }
+        public int TempCrosshairColorIdx
+        {
+            get => _tempCrosshairColorIdx;
+            set => _tempCrosshairColorIdx = Mathf.Clamp(value, 0, CrosshairPalette.Length - 1);
+        }
+        public MenuState PreviousState => _previousState;
+
         // State Navigasi
         private MenuState _previousState = MenuState.MainMenu;
 
@@ -122,6 +177,8 @@ namespace FPSFramework.UI
         private float _tempFOV = 75f;
         private float _tempMasterVol = 1.0f;
         private float _tempSFXVol = 1.0f;
+        private float _tempVoiceVol = 1.0f;
+        private float _tempUIVol = 1.0f;
         private int _tempCrosshairColorIdx = 0;
 
         // Audio & Visual Assets (audio clips cached static across reloads; _pixelTex destroyed in OnDestroy)
@@ -352,7 +409,8 @@ namespace FPSFramework.UI
             CurrentState = MenuState.Paused;
             SyncCoordinatorMenuState();
 
-            PlaySound(_pauseClip, 0.65f);
+            if (!IsUguiPauseMenuActive()) PlaySound(_pauseClip, 0.65f);
+            else UIAudioPlayer.Instance?.PlayBackCancel();
         }
 
         public void ResumeMatch()
@@ -362,7 +420,7 @@ namespace FPSFramework.UI
             CurrentState = MenuState.InGame;
             SyncCoordinatorMenuState();
 
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void RestartMatch()
@@ -379,7 +437,7 @@ namespace FPSFramework.UI
             FPSInputReader.Instance?.ClearAllTransientTriggers();
             SyncCoordinatorMenuState();
 
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void ReturnToMainMenu()
@@ -403,7 +461,7 @@ namespace FPSFramework.UI
             SyncCoordinatorMenuState();
             SetupSkyCamera();
 
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void OpenMatchSetup()
@@ -413,7 +471,7 @@ namespace FPSFramework.UI
             _tempBotDifficulty = SelectedBotDifficulty;
             CurrentState = MenuState.MatchSetup;
             SyncCoordinatorMenuState();
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void OpenSettings()
@@ -424,11 +482,13 @@ namespace FPSFramework.UI
             _tempFOV = FieldOfView;
             _tempMasterVol = MasterVolume;
             _tempSFXVol = SFXVolume;
+            _tempVoiceVol = VoiceVolume;
+            _tempUIVol = UIVolume;
             _tempCrosshairColorIdx = CrosshairColorIndex;
 
             CurrentState = MenuState.Settings;
             SyncCoordinatorMenuState();
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void OpenControls()
@@ -436,19 +496,33 @@ namespace FPSFramework.UI
             _previousState = CurrentState;
             CurrentState = MenuState.Controls;
             SyncCoordinatorMenuState();
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void ReturnFromSubmenu()
         {
+            if (CurrentState == MenuState.Settings)
+            {
+                RestoreSavedAudioVolumes();
+            }
             CurrentState = _previousState;
             SyncCoordinatorMenuState();
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
+        }
+
+        public void PreviewAudioVolumes()
+        {
+            RuntimeAssetCatalog.ApplyVolumeSettings(_tempMasterVol, _tempSFXVol, _tempVoiceVol, _tempUIVol);
+        }
+
+        public void RestoreSavedAudioVolumes()
+        {
+            RuntimeAssetCatalog.ApplyVolumeSettings(MasterVolume, SFXVolume, VoiceVolume, UIVolume);
         }
 
         public void QuitGame()
         {
-            PlaySound(_clickClip, 0.6f);
+            PlayLegacyClickIfNoUgui(0.6f);
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -499,6 +573,8 @@ namespace FPSFramework.UI
             FieldOfView = PlayerPrefs.GetFloat("Settings_FOV", 75f);
             MasterVolume = PlayerPrefs.GetFloat("Settings_MasterVol", 1.0f);
             SFXVolume = PlayerPrefs.GetFloat("Settings_SFXVol", 1.0f);
+            VoiceVolume = PlayerPrefs.GetFloat("Settings_VoiceVol", 1.0f);
+            UIVolume = PlayerPrefs.GetFloat("Settings_UIVol", 1.0f);
             CrosshairColorIndex = PlayerPrefs.GetInt("Settings_CrosshairColor", 0);
             CrosshairColorIndex = Mathf.Clamp(CrosshairColorIndex, 0, CrosshairPalette.Length - 1);
 
@@ -521,6 +597,8 @@ namespace FPSFramework.UI
             FieldOfView = _tempFOV;
             MasterVolume = _tempMasterVol;
             SFXVolume = _tempSFXVol;
+            VoiceVolume = _tempVoiceVol;
+            UIVolume = _tempUIVol;
             CrosshairColorIndex = _tempCrosshairColorIdx;
 
             PlayerPrefs.SetFloat("Settings_Sensitivity", MouseSensitivity);
@@ -528,11 +606,13 @@ namespace FPSFramework.UI
             PlayerPrefs.SetFloat("Settings_FOV", FieldOfView);
             PlayerPrefs.SetFloat("Settings_MasterVol", MasterVolume);
             PlayerPrefs.SetFloat("Settings_SFXVol", SFXVolume);
+            PlayerPrefs.SetFloat("Settings_VoiceVol", VoiceVolume);
+            PlayerPrefs.SetFloat("Settings_UIVol", UIVolume);
             PlayerPrefs.SetInt("Settings_CrosshairColor", CrosshairColorIndex);
             PlayerPrefs.Save();
 
             ApplySettingsToSystems();
-            PlaySound(_clickClip, 0.75f);
+            PlayLegacyClickIfNoUgui(0.75f);
             ReturnFromSubmenu();
         }
 
@@ -543,8 +623,11 @@ namespace FPSFramework.UI
             _tempFOV = 75f;
             _tempMasterVol = 1.0f;
             _tempSFXVol = 1.0f;
+            _tempVoiceVol = 1.0f;
+            _tempUIVol = 1.0f;
             _tempCrosshairColorIdx = 0;
-            PlaySound(_clickClip, 0.6f);
+            PreviewAudioVolumes();
+            PlayLegacyClickIfNoUgui(0.6f);
         }
 
         public void ApplySettingsToSystems()
@@ -581,7 +664,7 @@ namespace FPSFramework.UI
             // 3. Audio Volume via AudioMixer (hindari double-attenuation AudioListener.volume)
             AudioListener.volume = 1.0f;
             RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
-            RuntimeAssetCatalog.ApplyVolumeSettings(MasterVolume, SFXVolume, 1.0f, 1.0f);
+            RuntimeAssetCatalog.ApplyVolumeSettings(MasterVolume, SFXVolume, VoiceVolume, UIVolume);
 
             // 4. Crosshair Color
             FPSTacticalHUD hud = FindAnyObjectByType<FPSTacticalHUD>();
@@ -689,6 +772,38 @@ namespace FPSFramework.UI
         {
             UIRootController root = UIRootController.Instance;
             return root != null && root.MainMenuView != null && root.MainMenuView.isActiveAndEnabled;
+        }
+
+        private bool IsUguiMatchSetupActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.MatchSetupView != null && root.MatchSetupView.isActiveAndEnabled;
+        }
+
+        private bool IsUguiSettingsActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.SettingsView != null && root.SettingsView.isActiveAndEnabled;
+        }
+
+        private bool IsUguiControlsActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.ControlsManualView != null && root.ControlsManualView.isActiveAndEnabled;
+        }
+
+        private bool IsUguiPauseMenuActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.PauseMenuView != null && root.PauseMenuView.isActiveAndEnabled;
+        }
+
+        private void PlayLegacyClickIfNoUgui(float volume)
+        {
+            if (UIAudioPlayer.Instance == null)
+            {
+                PlaySound(_clickClip, volume);
+            }
         }
 
         private void DrawMainMenu()
@@ -800,6 +915,8 @@ namespace FPSFramework.UI
 
         private void DrawPauseMenu()
         {
+            if (IsUguiPauseMenuActive()) return;
+
             float w = 440f;
             float h = 370f;
             float x = (Screen.width - w) * 0.5f;
@@ -891,6 +1008,8 @@ namespace FPSFramework.UI
 
         private void DrawSettingsModal()
         {
+            if (IsUguiSettingsActive()) return;
+
             float w = 660f;
             float h = 450f;
             float x = (Screen.width - w) * 0.5f;
@@ -980,6 +1099,8 @@ namespace FPSFramework.UI
 
         private void DrawControlsModal()
         {
+            if (IsUguiControlsActive()) return;
+
             float w = 760f;
             float h = 450f;
             float x = (Screen.width - w) * 0.5f;
@@ -1028,6 +1149,8 @@ namespace FPSFramework.UI
 
         private void DrawMatchSetupModal()
         {
+            if (IsUguiMatchSetupActive()) return;
+
             float w = 680f;
             float h = 460f;
             float x = (Screen.width - w) * 0.5f;
@@ -1132,8 +1255,8 @@ namespace FPSFramework.UI
                 string diffIntel = _tempBotDifficulty switch
                 {
                     BotDifficulty.Recruit => "BOT INTEL: Reaction 0.48s | Burst: 2 Shots | Inaccuracy: Loose (0.08) | Damage: 10/Hit | Relaxed aim checking.",
-                    BotDifficulty.Veteran => "BOT INTEL: Reaction 0.16s | Burst: 4 Shots | Inaccuracy: Laser (0.018) | Damage: 16/Hit | Headshot-lethal & ruthless.",
-                    _ => "BOT INTEL: Reaction 0.35s | Burst: 3 Shots | Inaccuracy: Balanced (0.045) | Damage: 14/Hit | Official tournament balance."
+                    BotDifficulty.Veteran => "BOT INTEL: Reaction 0.16s | Burst: 4 Shots | Inaccuracy: Laser (0.018) | Damage: 16/Hit (Body).",
+                    _ => "BOT INTEL: Reaction 0.35s | Burst: 3 Shots | Inaccuracy: Balanced (0.045) | Damage: 14/Hit (Body)."
                 };
                 Color diffBorderCol = _tempBotDifficulty switch
                 {

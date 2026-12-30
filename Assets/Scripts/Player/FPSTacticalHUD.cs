@@ -629,6 +629,9 @@ namespace FPSFramework.Player
             bool isRepaint = e.type == EventType.Repaint;
             bool hasUguiBuyWheel = RadialBuyWheelView.Instance != null && RadialBuyWheelView.Instance.isActiveAndEnabled;
             bool isUguiBuyWheelOpen = hasUguiBuyWheel && RadialBuyWheelView.Instance.IsOpen;
+            bool isUguiScoreboardOpen = UIRootController.Instance != null
+                && UIRootController.Instance.ScoreboardView != null
+                && UIRootController.Instance.ScoreboardView.IsShown;
             bool isBuyMenuOpen = !hasUguiBuyWheel && FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen;
 
             // Seluruh elemen non-interaktif hanya digambar pada EventType.Repaint
@@ -653,8 +656,8 @@ namespace FPSFramework.Player
                     DrawFloatingDamageNumbers();
                 }
 
-                // 2. Gambar Crosshair & Follow Recoil & Hitmarker (sembunyikan saat uGUI Buy Wheel terbuka)
-                if (!isUguiBuyWheelOpen)
+                // 2. Gambar Crosshair & Follow Recoil & Hitmarker (sembunyikan saat uGUI Buy Wheel / Tab Scoreboard terbuka)
+                if (!isUguiBuyWheelOpen && !isUguiScoreboardOpen)
                 {
                     DrawCrosshairAndHitmarker();
                 }
