@@ -33,6 +33,7 @@ namespace FPSFramework.Player
         private static readonly int DieHash = Animator.StringToHash("Die");
 
         private IFPSMovementState _movementState;
+        private FPSMovementController _movementController;
 
         private void Awake()
         {
@@ -48,7 +49,8 @@ namespace FPSFramework.Player
                 inputReader = GetComponent<FPSInputReader>();
             }
 
-            // Cari state movement
+            // Cari state movement & controller
+            _movementController = GetComponent<FPSMovementController>() ?? GetComponentInParent<FPSMovementController>();
             _movementState = GetComponent<IFPSMovementState>();
             if (_movementState == null)
             {
@@ -65,11 +67,13 @@ namespace FPSFramework.Player
 
         /// <summary>
         /// Mengirimkan data input dan kecepatan horizontal lokal ke Animator.
+        /// Ketika MovementLocked aktif, seluruh parameter locomotion diredam halus ke nol.
         /// </summary>
         private void UpdateLocomotionParameters()
         {
-            Vector2 moveInput = inputReader != null ? inputReader.MoveInput : Vector2.zero;
-            float currentSpeed = _movementState != null ? _movementState.CurrentHorizontalSpeed : 0f;
+            bool isLocked = _movementController != null && _movementController.MovementLocked;
+            Vector2 moveInput = (!isLocked && inputReader != null) ? inputReader.MoveInput : Vector2.zero;
+            float currentSpeed = (!isLocked && _movementState != null) ? _movementState.CurrentHorizontalSpeed : 0f;
             bool isGrounded = _movementState == null || _movementState.IsGrounded;
             bool isCrouching = _movementState != null && _movementState.IsCrouching;
 
@@ -78,8 +82,8 @@ namespace FPSFramework.Player
             animator.SetFloat(MoveXHash, moveInput.x, dampTime, Time.deltaTime);
             animator.SetFloat(MoveYHash, moveInput.y, dampTime, Time.deltaTime);
 
-            // 2. Kecepatan horizontal riil
-            animator.SetFloat(SpeedHash, currentSpeed);
+            // 2. Kecepatan horizontal riil (diredam ke nol saat MovementLocked)
+            animator.SetFloat(SpeedHash, currentSpeed, dampTime, Time.deltaTime);
 
             // 3. Multiplier kecepatan putar animasi:
             // Jika pemain berjalan pelan (Shift Walk), animasi langkah kaki otomatis melambat secara proporsional

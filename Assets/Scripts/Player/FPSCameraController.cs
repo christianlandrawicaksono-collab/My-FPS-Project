@@ -1,5 +1,5 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
+using FPSFramework.Combat;
 
 namespace FPSFramework.Player
 {
@@ -141,15 +141,14 @@ namespace FPSFramework.Player
 
         private void Start()
         {
-            if (FPSFramework.UI.FPSMenuManager.Instance != null && FPSFramework.UI.FPSMenuManager.Instance.IsMainMenuActive)
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord != null)
             {
-                SetCursorLocked(false);
-                return;
+                coord.ReapplyLocks();
             }
-
-            if (lockCursorOnStart)
+            else if (lockCursorOnStart)
             {
-                SetCursorLocked(true);
+                GameStateCoordinator.Instance?.RequestCursorRelock();
             }
         }
 
@@ -274,39 +273,30 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
-        /// Penguncian kursor: diserahkan ke FPSMenuManager dan FPSEconomyManager jika aktif.
+        /// Penguncian kursor dimiliki GameStateCoordinator; fungsi ini hanya meminta relock
+        /// jika kursor lepas secara eksternal (mis. Alt-Tab) pada state yang mensyaratkan cursor terkunci.
         /// </summary>
         private void HandleCursorToggle()
         {
-            if (FPSFramework.UI.FPSMenuManager.Instance != null)
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord == null || !coord.ShouldLockCursor) return;
+
+            if (Cursor.lockState != CursorLockMode.Locked && inputReader != null && inputReader.ConsumeLeftClickTriggered())
             {
-                if (FPSFramework.UI.FPSMenuManager.Instance.CurrentState == FPSFramework.UI.MenuState.InGame)
-                {
-                    if (FPSFramework.Combat.FPSEconomyManager.Instance != null && FPSFramework.Combat.FPSEconomyManager.Instance.IsBuyMenuOpen) return;
-
-                    if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
-                    {
-                        SetCursorLocked(true);
-                    }
-                }
-                return;
-            }
-
-            if (FPSFramework.Combat.FPSEconomyManager.Instance != null && FPSFramework.Combat.FPSEconomyManager.Instance.IsBuyMenuOpen) return;
-
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
-            {
-                SetCursorLocked(Cursor.lockState != CursorLockMode.Locked);
-            }
-
-            if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
-            {
-                SetCursorLocked(true);
+                coord.RequestCursorRelock();
             }
         }
 
         public void SetCursorLocked(bool locked)
         {
+            // Pertahankan API publik lama, namun arahkan ke pemilik state tunggal
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord != null)
+            {
+                if (locked) coord.RequestCursorRelock();
+                return;
+            }
+
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !locked;
         }

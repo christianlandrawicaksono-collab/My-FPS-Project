@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Player;
 
 namespace FPSFramework.Combat
@@ -133,6 +132,7 @@ namespace FPSFramework.Combat
             PlantedC4.OnAnyC4Defused += HandleC4Defused;
             PlantedC4.OnAnyC4Exploded += HandleC4Exploded;
 
+            GameStateCoordinator.Instance?.SetRoundState(State);
             StartCoroutine(MatchFlowRoutine());
         }
 
@@ -146,6 +146,12 @@ namespace FPSFramework.Combat
             PlantedC4.OnAnyC4Planted -= HandleC4Planted;
             PlantedC4.OnAnyC4Defused -= HandleC4Defused;
             PlantedC4.OnAnyC4Exploded -= HandleC4Exploded;
+
+            if (Instance == this)
+            {
+                GameStateCoordinator.ExistingInstance?.ClearRoundManager();
+                Instance = null;
+            }
         }
 
         private void FindEntities(List<EnemyHumanoidAI> explicitBots = null)
@@ -196,11 +202,12 @@ namespace FPSFramework.Combat
                 State = RoundState.FreezeTime;
                 RemainingTime = freezeTimeDuration;
                 _lastCountdownSecond = -1;
+                GameStateCoordinator.Instance?.SetRoundState(State);
                 OnRoundStateChanged?.Invoke(State);
 
                 // Pastikan referensi lengkap dan reset entitas
                 ResetAllEntitiesForNewRound();
-                LockControls(true);
+                LockBotControls(true);
 
                 while (RemainingTime > 0f)
                 {
@@ -219,9 +226,10 @@ namespace FPSFramework.Combat
                 // 2. FASE ROUND ACTIVE (105 Detik)
                 State = RoundState.RoundActive;
                 RemainingTime = roundActiveDuration;
+                GameStateCoordinator.Instance?.SetRoundState(State);
                 OnRoundStateChanged?.Invoke(State);
                 PlayBeep(_beepHigh, 0.85f);
-                LockControls(false);
+                LockBotControls(false);
 
                 bool roundEnded = false;
                 while (!roundEnded)
@@ -298,8 +306,9 @@ namespace FPSFramework.Combat
                 State = RoundState.RoundEnd;
                 RemainingTime = roundEndDuration;
                 FPSEconomyManager.Instance?.EndBuyPeriod();
+                GameStateCoordinator.Instance?.SetRoundState(State);
                 OnRoundStateChanged?.Invoke(State);
-                LockControls(true);
+                LockBotControls(true);
 
                 while (RemainingTime > 0f)
                 {
@@ -320,23 +329,24 @@ namespace FPSFramework.Combat
             State = RoundState.MatchOver;
             _matchOverEnteredTime = Time.unscaledTime;
             FPSEconomyManager.Instance?.EndBuyPeriod();
+            FPSInputReader.Instance?.ClearAllTransientTriggers();
+            GameStateCoordinator.Instance?.SetRoundState(State);
             OnRoundStateChanged?.Invoke(State);
-            LockControls(true);
+            LockBotControls(true);
         }
 
         private void Update()
         {
-            // Tombol restart match saat pertandingan selesai via New Input System (dengan cooldown & guard menu)
+            // Tombol restart match saat pertandingan selesai melalui FPSInputReader (cooldown & guard coordinator)
             if (State == RoundState.MatchOver && (Time.unscaledTime - _matchOverEnteredTime) >= 0.6f)
             {
-                if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed)
+                GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+                if (coord != null && coord.CurrentState != GameState.MatchOver)
                 {
                     return;
                 }
 
-                bool restartTriggered = (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame) ||
-                                       (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame);
-                if (restartTriggered)
+                if (FPSInputReader.Instance != null && FPSInputReader.Instance.ConsumeRestartOrSkipTriggered())
                 {
                     RestartMatch();
                 }
@@ -350,6 +360,7 @@ namespace FPSFramework.Combat
             ThrownGrenade.ClearAllActiveGrenadesAndDecals();
             EnemyHumanoidAI.ClearDroppedC4();
 
+            State = RoundState.FreezeTime;
             PlayerScore = 0;
             BotScore = 0;
             CurrentRound = 1;
@@ -365,6 +376,9 @@ namespace FPSFramework.Combat
                 _playerHealth.ResetHealthForNewRound(playerSpawnPos, Quaternion.Euler(0f, 180f, 0f));
             }
             FPSWeaponManager.Instance?.ResetRoundLoadout();
+
+            GameStateCoordinator.Instance?.SetRoundState(RoundState.FreezeTime);
+            LockBotControls(true);
 
             OnScoreUpdated?.Invoke(PlayerScore, BotScore);
             StartCoroutine(MatchFlowRoutine());
@@ -416,18 +430,11 @@ namespace FPSFramework.Combat
             return deadCount >= _activeBots.Count;
         }
 
-        private void LockControls(bool locked)
+        /// <summary>
+        /// Membekukan atau membebaskan AI bot; lock pemain sepenuhnya dimiliki GameStateCoordinator.
+        /// </summary>
+        private void LockBotControls(bool locked)
         {
-            if (_playerMovement != null) _playerMovement.MovementLocked = locked;
-            if (FPSWeaponManager.Instance != null)
-            {
-                FPSWeaponManager.Instance.SetWeaponsLocked(locked);
-            }
-            else if (_playerWeapon != null)
-            {
-                _playerWeapon.FiringLocked = locked;
-            }
-
             foreach (var bot in _activeBots)
             {
                 if (bot != null) bot.IsFrozen = locked;

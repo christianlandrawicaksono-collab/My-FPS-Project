@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Combat;
 
 namespace FPSFramework.Player
@@ -150,15 +149,16 @@ namespace FPSFramework.Player
             if (AttackLocked) return;
             if (FPSWeaponManager.Instance != null && FPSWeaponManager.Instance.IsCombatActionBlocked()) return;
 
-            if (Mouse.current == null) return;
+            FPSInputReader input = FPSInputReader.Instance;
+            if (input == null) return;
 
             // Klik Kiri: Quick Slash
-            if (Mouse.current.leftButton.wasPressedThisFrame && Time.time >= _nextAttackTime)
+            if (input.ConsumeFireTriggered() && Time.time >= _nextAttackTime)
             {
                 PerformSlash();
             }
             // Klik Kanan: Heavy Stab
-            else if (Mouse.current.rightButton.wasPressedThisFrame && Time.time >= _nextAttackTime)
+            else if (input.ConsumeScopeTriggered() && Time.time >= _nextAttackTime)
             {
                 PerformStab();
             }

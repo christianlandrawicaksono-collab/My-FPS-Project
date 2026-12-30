@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Combat;
 using FPSFramework.UI;
 
@@ -240,8 +239,8 @@ namespace FPSFramework.Player
 
         private void Update()
         {
-            // Toggle panel telemetri dengan tombol F3 (New Input System)
-            if (Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame)
+            // Toggle panel telemetri dengan tombol F3 melalui FPSInputReader
+            if (FPSInputReader.Instance != null && FPSInputReader.Instance.ConsumeDebugTelemetryTriggered())
             {
                 showDebugTelemetry = !showDebugTelemetry;
             }

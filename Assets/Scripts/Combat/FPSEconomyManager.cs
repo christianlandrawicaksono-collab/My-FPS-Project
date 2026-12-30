@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Player;
 using FPSFramework.UI;
 
@@ -54,7 +53,6 @@ namespace FPSFramework.Combat
         public float BuyTimeRemaining { get; private set; } = 0f;
         public bool IsBuyPeriodActive => BuyTimeRemaining > 0f;
         public int LossStreak { get; private set; } = 0;
-        public static int LastEscConsumedFrame { get; private set; } = -1;
 
         // Static Events
         public static event System.Action<int, string> OnCashChanged; // newCash, reason
@@ -64,7 +62,6 @@ namespace FPSFramework.Combat
         // Audio & cached references
         private AudioSource _audioSource;
         private PlayerHealth _cachedPlayerHealth;
-        private FPSCameraController _cachedCameraController;
         private static AudioClip _buySuccessClip;
         private static AudioClip _buyErrorClip;
 
@@ -95,12 +92,24 @@ namespace FPSFramework.Combat
         {
             EnemyHumanoidAI.OnAnyEnemyEliminated += HandleBotEliminated;
             PlantedC4.OnAnyC4Defused += HandleBombDefused;
+            GameStateCoordinator.OnGameStateChanged += HandleGameStateChanged;
         }
 
         private void OnDisable()
         {
             EnemyHumanoidAI.OnAnyEnemyEliminated -= HandleBotEliminated;
             PlantedC4.OnAnyC4Defused -= HandleBombDefused;
+            GameStateCoordinator.OnGameStateChanged -= HandleGameStateChanged;
+        }
+
+        private void HandleGameStateChanged(GameState previous, GameState next)
+        {
+            // Jika state berpindah keluar dari BuyMenu oleh sistem lain (Pause / MainMenu / RoundEnd / Dead), sinkronkan flag lokal
+            if (IsBuyMenuOpen && next != GameState.BuyMenu)
+            {
+                IsBuyMenuOpen = false;
+                OnBuyMenuToggled?.Invoke(false);
+            }
         }
 
         private void Update()
@@ -120,87 +129,49 @@ namespace FPSFramework.Combat
 
         private void HandleInput()
         {
-            if (Keyboard.current == null) return;
+            FPSInputReader input = FPSInputReader.Instance;
+            if (input == null) return;
 
-            if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed)
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord != null && !coord.CanOpenBuyMenu)
             {
-                if (IsBuyMenuOpen) CloseBuyMenu(restoreCursor: false);
+                if (IsBuyMenuOpen) CloseBuyMenu();
                 return;
             }
 
-            // Tombol 'B' untuk toggle Buy Menu
-            if (Keyboard.current.bKey.wasPressedThisFrame)
+            // Tombol 'B' untuk toggle Buy Menu (ESC dikelola satu pintu di FPSMenuManager)
+            if (input.ConsumeBuyMenuTriggered())
             {
                 if (IsBuyMenuOpen)
                 {
                     CloseBuyMenu();
                 }
-                else if (IsBuyPeriodActive && (TacticalRoundManager.Instance == null ||
-                         TacticalRoundManager.Instance.State == RoundState.FreezeTime ||
-                         TacticalRoundManager.Instance.State == RoundState.RoundActive))
+                else if (IsBuyPeriodActive)
                 {
                     OpenBuyMenu();
                 }
-            }
-
-            // Tombol 'ESC' untuk menutup Buy Menu jika sedang terbuka (tandai frame agar Pause tidak ikut terbuka)
-            if (Keyboard.current.escapeKey.wasPressedThisFrame && IsBuyMenuOpen)
-            {
-                LastEscConsumedFrame = Time.frameCount;
-                CloseBuyMenu();
             }
         }
 
         public void OpenBuyMenu()
         {
             if (!IsBuyPeriodActive) return;
-            if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed) return;
-            if (TacticalRoundManager.Instance != null &&
-                TacticalRoundManager.Instance.State != RoundState.FreezeTime &&
-                TacticalRoundManager.Instance.State != RoundState.RoundActive)
-            {
-                return;
-            }
+
+            GameStateCoordinator coord = GameStateCoordinator.Instance;
+            if (coord != null && !coord.CanOpenBuyMenu) return;
 
             IsBuyMenuOpen = true;
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-
-            // Kunci penembakan dan kamera sementara saat belanja
-            if (FPSWeaponManager.Instance != null)
-            {
-                FPSWeaponManager.Instance.SetWeaponsLocked(true);
-            }
-
-            FPSCameraController cam = GetCameraController();
-            if (cam != null) cam.CameraLookLocked = true;
+            if (coord != null) coord.SetBuyMenuOpen(true);
 
             OnBuyMenuToggled?.Invoke(true);
         }
 
-        public void CloseBuyMenu(bool restoreCursor = true)
+        public void CloseBuyMenu()
         {
             if (!IsBuyMenuOpen) return;
 
             IsBuyMenuOpen = false;
-
-            bool combatAllowed = FPSMenuManager.Instance == null || FPSMenuManager.Instance.IsCombatAllowed;
-            if (restoreCursor && combatAllowed)
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
-            }
-
-            // Buka kembali kunci penembakan HANYA jika game benar-benar aktif dalam RoundActive
-            bool shouldLockWeapons = !combatAllowed ||
-                                     (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State != RoundState.RoundActive);
-            if (FPSWeaponManager.Instance != null)
-            {
-                FPSWeaponManager.Instance.SetWeaponsLocked(shouldLockWeapons);
-            }
-
-            FPSCameraController cam = GetCameraController();
-            if (cam != null) cam.CameraLookLocked = !combatAllowed;
+            GameStateCoordinator.ExistingInstance?.SetBuyMenuOpen(false);
 
             OnBuyMenuToggled?.Invoke(false);
         }
@@ -214,7 +185,7 @@ namespace FPSFramework.Combat
         public void ResetForNewMatch()
         {
             BuyTimeRemaining = 0f;
-            if (IsBuyMenuOpen) CloseBuyMenu(restoreCursor: false);
+            if (IsBuyMenuOpen) CloseBuyMenu();
             CurrentCash = startingCash;
             LossStreak = 0;
             HasDefuseKit = false;
@@ -230,12 +201,6 @@ namespace FPSFramework.Combat
         {
             if (_cachedPlayerHealth == null) _cachedPlayerHealth = FindAnyObjectByType<PlayerHealth>();
             return _cachedPlayerHealth;
-        }
-
-        private FPSCameraController GetCameraController()
-        {
-            if (_cachedCameraController == null) _cachedCameraController = FindAnyObjectByType<FPSCameraController>();
-            return _cachedCameraController;
         }
 
         public void AddCash(int amount, string reason = "")

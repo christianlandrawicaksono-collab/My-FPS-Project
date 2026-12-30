@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Player;
 
 namespace FPSFramework.Combat
@@ -223,14 +222,14 @@ namespace FPSFramework.Combat
                 if (_playerTransform == null) return;
             }
 
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
             bool canAct = Time.timeScale > 0f &&
                           (_playerHealth == null || !_playerHealth.IsDead) &&
-                          (FPSFramework.UI.FPSMenuManager.Instance == null || FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) &&
-                          (FPSEconomyManager.Instance == null || !FPSEconomyManager.Instance.IsBuyMenuOpen);
+                          (coord == null || coord.CanPerformWorldInteraction);
 
             float dist = Vector3.Distance(transform.position, _playerTransform.position);
             bool isNearby = dist <= defuseRange;
-            bool isPressingE = canAct && (Keyboard.current != null && Keyboard.current.eKey.isPressed);
+            bool isPressingE = canAct && FPSInputReader.Instance != null && FPSInputReader.Instance.IsInteractHeld;
             bool hasLOS = false;
 
             if (isNearby && isPressingE)
@@ -259,10 +258,10 @@ namespace FPSFramework.Combat
                 IsBeingDefused = true;
                 CurrentDefuseProgress += Time.deltaTime;
 
-                if (!_defuseLockedWeapon && FPSWeaponManager.Instance != null)
+                if (!_defuseLockedWeapon)
                 {
-                    FPSWeaponManager.Instance.SetWeaponsLocked(true);
                     _defuseLockedWeapon = true;
+                    GameStateCoordinator.Instance?.SetDefuseWeaponLock(true);
                 }
 
                 if (Time.time >= _nextDefuseClickTime && _sharedDefuseClickClip != null)
@@ -295,13 +294,7 @@ namespace FPSFramework.Combat
         {
             if (!_defuseLockedWeapon) return;
             _defuseLockedWeapon = false;
-            if (FPSWeaponManager.Instance != null)
-            {
-                bool shouldLock = (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) ||
-                                  (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) ||
-                                  (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State != RoundState.RoundActive);
-                FPSWeaponManager.Instance.SetWeaponsLocked(shouldLock);
-            }
+            GameStateCoordinator.ExistingInstance?.SetDefuseWeaponLock(false);
         }
 
         public void StepBotDefuse(float deltaTime)

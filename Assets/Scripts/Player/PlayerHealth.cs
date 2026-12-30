@@ -134,6 +134,7 @@ namespace FPSFramework.Player
         private void Die()
         {
             IsDead = true;
+            GameStateCoordinator.ExistingInstance?.SetPlayerDead(true);
             OnDied?.Invoke();
 
             if (autoRespawn)
@@ -159,6 +160,7 @@ namespace FPSFramework.Player
             transform.rotation = _spawnRotation;
             if (cc != null) cc.enabled = true;
 
+            GameStateCoordinator.ExistingInstance?.SetPlayerDead(false);
             OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
             OnRespawned?.Invoke();
         }
@@ -177,6 +179,7 @@ namespace FPSFramework.Player
             transform.rotation = spawnRot;
             if (cc != null) cc.enabled = true;
 
+            GameStateCoordinator.ExistingInstance?.SetPlayerDead(false);
             OnHealthChanged?.Invoke(CurrentHealth, maxHealth);
             OnRespawned?.Invoke();
         }

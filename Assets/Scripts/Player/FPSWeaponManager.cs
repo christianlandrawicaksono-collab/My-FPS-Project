@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using FPSFramework.Combat;
 
 namespace FPSFramework.Player
@@ -127,14 +126,17 @@ namespace FPSFramework.Player
         }
 
         /// <summary>
-        /// Mengecek apakah aksi kombat (tembak, serang, lempar) sedang diblokir oleh sistem round atau buy menu.
+        /// Mengecek apakah aksi kombat (tembak, serang, lempar) sedang diblokir oleh GameStateCoordinator atau lock lokal.
         /// </summary>
         public bool IsCombatActionBlocked()
         {
             if (WeaponsLocked) return true;
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord != null) return !coord.IsCombatAllowed;
+
             if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) return true;
             if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) return true;
-            if (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State == RoundState.FreezeTime) return true;
+            if (TacticalRoundManager.Instance != null && TacticalRoundManager.Instance.State != RoundState.RoundActive) return true;
             return false;
         }
 
@@ -165,6 +167,7 @@ namespace FPSFramework.Player
         {
             SetupWeaponSlots();
             SelectSlotImmediate(WeaponSlot.Primary);
+            GameStateCoordinator.ExistingInstance?.ReapplyLocks();
         }
 
         private void Update()
@@ -654,23 +657,24 @@ namespace FPSFramework.Player
         private void HandleSlotSwitchInput()
         {
             if (IsSwitching || WeaponsLocked) return;
-            if (FPSFramework.UI.FPSMenuManager.Instance != null && !FPSFramework.UI.FPSMenuManager.Instance.IsCombatAllowed) return;
-            if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) return;
 
-            // Tombol angka 1, 2, 3, 4, 5 via New Input System
-            if (Keyboard.current != null)
+            GameStateCoordinator coord = GameStateCoordinator.ExistingInstance;
+            if (coord != null && !coord.CanSwitchWeapons) return;
+
+            FPSInputReader input = FPSInputReader.Instance;
+            if (input == null) return;
+
+            // Tombol angka 1-5 via FPSInputReader
+            if (input.ConsumeSlotSwitchRequest(out int slotNumber))
             {
-                if (Keyboard.current.digit1Key.wasPressedThisFrame || Keyboard.current.numpad1Key.wasPressedThisFrame) SwitchToSlot(WeaponSlot.Primary);
-                else if (Keyboard.current.digit2Key.wasPressedThisFrame || Keyboard.current.numpad2Key.wasPressedThisFrame) SwitchToSlot(WeaponSlot.Secondary);
-                else if (Keyboard.current.digit3Key.wasPressedThisFrame || Keyboard.current.numpad3Key.wasPressedThisFrame) SwitchToSlot(WeaponSlot.Melee);
-                else if (Keyboard.current.digit4Key.wasPressedThisFrame || Keyboard.current.numpad4Key.wasPressedThisFrame) SwitchToSlot(WeaponSlot.Grenade);
-                else if (Keyboard.current.digit5Key.wasPressedThisFrame || Keyboard.current.numpad5Key.wasPressedThisFrame) SwitchToSlot(WeaponSlot.C4);
+                SwitchToSlot((WeaponSlot)slotNumber);
+                return;
             }
 
-            // Mouse Scroll Wheel via New Input System (Rotasi slot mulus / seamless cycling)
-            if (Mouse.current != null && Time.time >= _nextScrollSwitchTime)
+            // Mouse Scroll Wheel via FPSInputReader (Rotasi slot mulus / seamless cycling)
+            if (Time.time >= _nextScrollSwitchTime)
             {
-                float scroll = Mouse.current.scroll.ReadValue().y;
+                float scroll = input.ConsumeWeaponScrollDelta();
                 if (Mathf.Abs(scroll) > 0.1f)
                 {
                     _nextScrollSwitchTime = Time.time + 0.1f;
@@ -861,15 +865,16 @@ namespace FPSFramework.Player
             if (CurrentSlot != WeaponSlot.Grenade || GrenadeCount <= 0 || IsSwitching) return;
             if (IsCombatActionBlocked()) return;
 
-            if (Mouse.current == null) return;
+            FPSInputReader input = FPSInputReader.Instance;
+            if (input == null) return;
 
             // Klik Kiri: Lempar Jauh (18 m/s)
-            if (Mouse.current.leftButton.wasPressedThisFrame && Time.time >= _nextThrowTime)
+            if (input.ConsumeFireTriggered() && Time.time >= _nextThrowTime)
             {
                 ThrowGrenade(18.0f);
             }
             // Klik Kanan: Lambung Dekat (8 m/s)
-            else if (Mouse.current.rightButton.wasPressedThisFrame && Time.time >= _nextThrowTime)
+            else if (input.ConsumeScopeTriggered() && Time.time >= _nextThrowTime)
             {
                 ThrowGrenade(8.0f);
             }

@@ -174,6 +174,11 @@ namespace FPSFramework.Player
             SyncVisualMesh();
         }
 
+        private void Start()
+        {
+            FPSFramework.Combat.GameStateCoordinator.ExistingInstance?.ReapplyLocks();
+        }
+
         private void Update()
         {
             UpdateGroundStatus();
@@ -181,7 +186,12 @@ namespace FPSFramework.Player
             {
                 _horizontalVelocity = Vector3.zero;
                 _verticalVelocity = groundedDownwardForce;
-                controller.Move(Vector3.up * _verticalVelocity * Time.deltaTime);
+                _jumpBufferTimer = 0f;
+                if (inputReader != null) inputReader.ConsumeJumpTriggered();
+                if (controller != null && controller.enabled)
+                {
+                    controller.Move(Vector3.up * _verticalVelocity * Time.deltaTime);
+                }
                 return;
             }
             HandleCrouch();

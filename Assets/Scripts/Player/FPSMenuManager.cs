@@ -59,7 +59,12 @@ namespace FPSFramework.UI
         public bool IsMainMenuActive => CurrentState == MenuState.MainMenu;
         public bool IsPaused => CurrentState == MenuState.Paused;
         public bool IsMatchStarted { get; private set; } = false;
-        public bool IsCombatAllowed => CurrentState == MenuState.InGame && !IsTransitioningFlyIn;
+        /// <summary>
+        /// True ketika tampilan gameplay aktif (HUD & Radar tampil; bukan MainMenu, FlyIn, atau Pause/Submenu).
+        /// </summary>
+        public bool IsCombatAllowed => GameStateCoordinator.ExistingInstance != null
+            ? GameStateCoordinator.ExistingInstance.IsInMatchView
+            : (CurrentState == MenuState.InGame && !IsTransitioningFlyIn);
         public bool IsTransitioningFlyIn { get; private set; } = false;
 
         [Header("Cinematic Sky Camera & Fly-In")]
@@ -192,9 +197,8 @@ namespace FPSFramework.UI
 
             if (CurrentState == MenuState.MainMenu)
             {
-                SetCursorMenuMode(true);
                 IsMatchStarted = false;
-                LockPlayerControls(true);
+                SyncCoordinatorMenuState();
                 SetupSkyCamera();
             }
             else
@@ -211,30 +215,34 @@ namespace FPSFramework.UI
 
         private void HandleKeyboardInput()
         {
-            if (Keyboard.current == null) return;
+            // Saat transisi fly-in, biarkan FlyInTransitionRoutine yang mengonsumsi tombol skip/ESC
+            if (IsTransitioningFlyIn) return;
 
-            // Tombol ESC
-            if (Keyboard.current.escapeKey.wasPressedThisFrame)
+            FPSInputReader input = FPSInputReader.Instance;
+            bool escPressed = input != null
+                ? input.ConsumeCancelTriggered()
+                : (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame);
+
+            if (!escPressed) return;
+
+            // Satu pintu ESC: tutup Buy Menu terlebih dahulu jika terbuka, tanpa memicu Pause di frame yang sama
+            if (FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen)
             {
-                // Jika Buy Menu sedang terbuka atau baru saja ditutup dengan ESC di frame ini, jangan pause
-                if ((FPSEconomyManager.Instance != null && FPSEconomyManager.Instance.IsBuyMenuOpen) ||
-                    FPSEconomyManager.LastEscConsumedFrame == Time.frameCount)
-                {
-                    return;
-                }
+                FPSEconomyManager.Instance.CloseBuyMenu();
+                return;
+            }
 
-                if (CurrentState == MenuState.InGame)
-                {
-                    PauseMatch();
-                }
-                else if (CurrentState == MenuState.Paused)
-                {
-                    ResumeMatch();
-                }
-                else if (CurrentState == MenuState.Settings || CurrentState == MenuState.Controls || CurrentState == MenuState.MatchSetup)
-                {
-                    ReturnFromSubmenu();
-                }
+            if (CurrentState == MenuState.InGame)
+            {
+                PauseMatch();
+            }
+            else if (CurrentState == MenuState.Paused)
+            {
+                ResumeMatch();
+            }
+            else if (CurrentState == MenuState.Settings || CurrentState == MenuState.Controls || CurrentState == MenuState.MatchSetup)
+            {
+                ReturnFromSubmenu();
             }
         }
 
@@ -256,10 +264,11 @@ namespace FPSFramework.UI
         {
             CurrentState = MenuState.InGame;
             IsMatchStarted = true;
-            Time.timeScale = 1.0f;
-            SetCursorMenuMode(false);
-            bool roundAllowsControl = TacticalRoundManager.Instance == null || TacticalRoundManager.Instance.State == RoundState.RoundActive;
-            LockPlayerControls(!roundAllowsControl);
+            IsTransitioningFlyIn = false;
+
+            // Bersihkan seluruh trigger tombol skip/ESC agar tidak bocor ke frame pertama gameplay
+            FPSInputReader.Instance?.ClearAllTransientTriggers();
+            SyncCoordinatorMenuState();
 
             var overlay = FindAnyObjectByType<FPSWeaponOverlayCamera>();
             if (overlay != null)
@@ -275,9 +284,7 @@ namespace FPSFramework.UI
             if (CurrentState != MenuState.InGame) return;
 
             CurrentState = MenuState.Paused;
-            Time.timeScale = 0f;
-            SetCursorMenuMode(true);
-            LockPlayerControls(true);
+            SyncCoordinatorMenuState();
 
             PlaySound(_pauseClip, 0.65f);
         }
@@ -287,21 +294,26 @@ namespace FPSFramework.UI
             if (CurrentState != MenuState.Paused) return;
 
             CurrentState = MenuState.InGame;
-            Time.timeScale = 1.0f;
-            SetCursorMenuMode(false);
-            LockPlayerControls(false);
+            SyncCoordinatorMenuState();
 
             PlaySound(_clickClip, 0.6f);
         }
 
         public void RestartMatch()
         {
-            Time.timeScale = 1.0f;
-            ResumeMatch();
+            // Reset ronde ke FreezeTime terlebih dahulu agar tidak terjadi 1-frame unlock
             if (TacticalRoundManager.Instance != null)
             {
                 TacticalRoundManager.Instance.RestartMatch();
             }
+
+            CurrentState = MenuState.InGame;
+            IsMatchStarted = true;
+            IsTransitioningFlyIn = false;
+            FPSInputReader.Instance?.ClearAllTransientTriggers();
+            SyncCoordinatorMenuState();
+
+            PlaySound(_clickClip, 0.6f);
         }
 
         public void ReturnToMainMenu()
@@ -315,16 +327,15 @@ namespace FPSFramework.UI
 
             CurrentState = MenuState.MainMenu;
             IsMatchStarted = false;
-            Time.timeScale = 1.0f;
-            SetCursorMenuMode(true);
-            LockPlayerControls(true);
-
-            SetupSkyCamera();
 
             if (TacticalRoundManager.Instance != null)
             {
                 TacticalRoundManager.Instance.RestartMatch();
             }
+
+            FPSInputReader.Instance?.ClearAllTransientTriggers();
+            SyncCoordinatorMenuState();
+            SetupSkyCamera();
 
             PlaySound(_clickClip, 0.6f);
         }
@@ -335,6 +346,7 @@ namespace FPSFramework.UI
             _tempTargetWins = SelectedTargetWins;
             _tempBotDifficulty = SelectedBotDifficulty;
             CurrentState = MenuState.MatchSetup;
+            SyncCoordinatorMenuState();
             PlaySound(_clickClip, 0.6f);
         }
 
@@ -349,6 +361,7 @@ namespace FPSFramework.UI
             _tempCrosshairColorIdx = CrosshairColorIndex;
 
             CurrentState = MenuState.Settings;
+            SyncCoordinatorMenuState();
             PlaySound(_clickClip, 0.6f);
         }
 
@@ -356,12 +369,14 @@ namespace FPSFramework.UI
         {
             _previousState = CurrentState;
             CurrentState = MenuState.Controls;
+            SyncCoordinatorMenuState();
             PlaySound(_clickClip, 0.6f);
         }
 
         public void ReturnFromSubmenu()
         {
             CurrentState = _previousState;
+            SyncCoordinatorMenuState();
             PlaySound(_clickClip, 0.6f);
         }
 
@@ -375,34 +390,18 @@ namespace FPSFramework.UI
 #endif
         }
 
-        private void SetCursorMenuMode(bool menuMode)
+        private void SyncCoordinatorMenuState()
         {
-            Cursor.lockState = menuMode ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = menuMode;
-        }
-
-        private void LockPlayerControls(bool locked)
-        {
-            if (FPSCameraController.Instance != null)
-            {
-                FPSCameraController.Instance.CameraLookLocked = locked;
-            }
-
-            if (FPSWeaponManager.Instance != null)
-            {
-                FPSWeaponManager.Instance.SetWeaponsLocked(locked);
-            }
-
-            FPSMovementController movement = FindAnyObjectByType<FPSMovementController>();
-            if (movement != null)
-            {
-                movement.MovementLocked = locked;
-            }
+            bool isPausedMenu = IsMatchStarted && CurrentState != MenuState.InGame;
+            GameStateCoordinator.Instance?.SetMenuState(IsMatchStarted, isPausedMenu, IsTransitioningFlyIn);
         }
 
         private void OnDisable()
         {
-            Time.timeScale = 1.0f;
+            if (GameStateCoordinator.ExistingInstance == null)
+            {
+                Time.timeScale = 1.0f;
+            }
             if (_camTransform != null)
             {
                 _camTransform.localPosition = _originalCamLocalPos;
@@ -1523,13 +1522,13 @@ namespace FPSFramework.UI
         private IEnumerator FlyInTransitionRoutine()
         {
             IsTransitioningFlyIn = true;
-            SetCursorMenuMode(false);
+            SyncCoordinatorMenuState();
 
             CacheCameraReferences();
             if (_camTransform == null)
             {
-                CompleteMatchStart();
                 IsTransitioningFlyIn = false;
+                CompleteMatchStart();
                 yield break;
             }
 
@@ -1545,11 +1544,19 @@ namespace FPSFramework.UI
 
             PlaySound(_whooshClip, 0.75f);
 
+            // Tunda satu frame agar klik tombol PLAY MATCH tidak langsung melewati transisi fly-in
+            yield return null;
+
             while (elapsed < duration)
             {
-                // Lewati transisi (Skip) jika pemain menekan Space, ESC, atau klik kiri mouse
-                if (Keyboard.current != null && (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.escapeKey.wasPressedThisFrame) ||
-                    (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame))
+                // Lewati transisi (Skip) lewat FPSInputReader agar konsisten dan terkonsumsi bersih
+                FPSInputReader input = FPSInputReader.Instance;
+                bool skipPressed = input != null
+                    ? (input.ConsumeCancelTriggered() || input.ConsumeRestartOrSkipTriggered())
+                    : ((Keyboard.current != null && (Keyboard.current.spaceKey.wasPressedThisFrame || Keyboard.current.escapeKey.wasPressedThisFrame)) ||
+                       (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame));
+
+                if (skipPressed)
                 {
                     break;
                 }
