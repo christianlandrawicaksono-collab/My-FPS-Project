@@ -63,6 +63,10 @@ MonoBehaviour:
   iconSkull: {fileID: 21300000, guid: 6b3db411562449544a39a7acc9784c05, type: 3}
   iconLock: {fileID: 21300000, guid: 2c1fccf479ee7e045927c055203fdfba, type: 3}
   iconQuickBuy: {fileID: 21300000, guid: 5886993439a92bb4199ab32e00e4001e, type: 3}
+  minimapInfernoSprite: {fileID: 21300000, guid: 8a46f576a02220e43a8df42116a8bf99, type: 3}
+  minimapWorldCenterXZ: {x: 0, y: 32.5}
+  minimapWorldSize: 86
+  scopeApertureSprite: {fileID: 21300000, guid: 74b13d4d032685842972b1da5af449c0, type: 3}
   sfxHoverTick: {fileID: 8300000, guid: 7c9da9ed415a6bf48b0dba2bed47ec98, type: 3}
   sfxClickConfirm: {fileID: 8300000, guid: b1b68953ca58f944e82d2a05062ed250, type: 3}
   sfxBackCancel: {fileID: 8300000, guid: 90047dd163b56394c8aaa1699b350e2d, type: 3}

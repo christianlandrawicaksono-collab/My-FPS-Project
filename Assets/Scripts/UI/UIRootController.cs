@@ -32,6 +32,10 @@ namespace FPSFramework.UI
         [SerializeField] private ControlsManualView controlsManualView;
         [SerializeField] private PauseMenuView pauseMenuView;
         [SerializeField] private ScoreboardView scoreboardView;
+        [SerializeField] private GameplayHudView gameplayHudView;
+        [SerializeField] private RadarView radarView;
+        [SerializeField] private DamageNumbersPoolView damageNumbersPoolView;
+        [SerializeField] private DeathStatePostFX deathStatePostFX;
 
         public UIThemeConfig Theme => theme != null ? theme : UIThemeConfig.Current;
         public TacticalMainMenuView MainMenuView => mainMenuView;
@@ -41,6 +45,10 @@ namespace FPSFramework.UI
         public ControlsManualView ControlsManualView => controlsManualView;
         public PauseMenuView PauseMenuView => pauseMenuView;
         public ScoreboardView ScoreboardView => scoreboardView;
+        public GameplayHudView GameplayHudView => gameplayHudView;
+        public RadarView RadarView => radarView;
+        public DamageNumbersPoolView DamageNumbersPoolView => damageNumbersPoolView;
+        public DeathStatePostFX DeathStatePostFX => deathStatePostFX;
 
         private void Awake()
         {
@@ -89,6 +97,18 @@ namespace FPSFramework.UI
             controlsManualView = ctrlView;
             pauseMenuView = pauseView;
             scoreboardView = sbView;
+        }
+
+        public void WireGameplayHudViews(
+            GameplayHudView hudView,
+            RadarView rView,
+            DamageNumbersPoolView dmgPool,
+            DeathStatePostFX deathFx)
+        {
+            gameplayHudView = hudView;
+            radarView = rView;
+            damageNumbersPoolView = dmgPool;
+            deathStatePostFX = deathFx;
         }
 
         private void EnsureCanvasConfiguration()

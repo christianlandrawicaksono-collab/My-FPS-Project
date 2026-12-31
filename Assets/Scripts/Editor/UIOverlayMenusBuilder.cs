@@ -209,7 +209,7 @@ namespace FPSFramework.EditorTools
             SettingsView view = screenGo.AddComponent<SettingsView>();
 
             TacticalModalFrame frame = BuildModalFrame(
-                screenGo, theme, new Vector2(1240f, 730f),
+                screenGo, theme, new Vector2(1240f, 788f),
                 "TACTICAL SETTINGS & OPTICS",
                 "PREFERENCES",
                 showCloseBtn: true,
@@ -220,59 +220,59 @@ namespace FPSFramework.EditorTools
             float rightX = left + colW + 56f;
 
             // Center vertical divider
-            GameObject vDiv = CreateAnchoredBox("ColumnDivider", contentRoot, left + colW + 27f, -28f, 1.5f, 496f, TopLeft);
+            GameObject vDiv = CreateAnchoredBox("ColumnDivider", contentRoot, left + colW + 27f, -24f, 1.5f, 560f, TopLeft);
             UnityEngine.UI.Image vDivImg = vDiv.AddComponent<UnityEngine.UI.Image>();
             vDivImg.color = theme.borderSubtle;
             vDivImg.raycastTarget = false;
 
             // LEFT COLUMN — INPUT & OPTICS
-            CreateSectionHeader(contentRoot, theme, left, -24f, colW, "01  //  INPUT & CONTROLS", "AIMING");
-            TacticalSlider sensSlider = BuildSliderRow(contentRoot, theme, "Slider_Sensitivity", left, -68f, colW,
+            CreateSectionHeader(contentRoot, theme, left, -20f, colW, "01  //  INPUT & CONTROLS", "AIMING");
+            TacticalSlider sensSlider = BuildSliderRow(contentRoot, theme, "Slider_Sensitivity", left, -60f, colW,
                 "MOUSE SENSITIVITY", 0.2f, 4.0f, 0.05f, TacticalSliderFormat.Sensitivity, 1.5f);
-            TacticalToggle invertToggle = BuildToggleRow(contentRoot, theme, "Toggle_InvertY", left, -142f, colW,
+            TacticalToggle invertToggle = BuildToggleRow(contentRoot, theme, "Toggle_InvertY", left, -128f, colW,
                 "INVERT VERTICAL LOOK (Y-AXIS)", false);
 
-            CreateSectionHeader(contentRoot, theme, left, -214f, colW, "02  //  OPTICS & CROSSHAIR", "RETICLE");
-            TacticalSlider fovSlider = BuildSliderRow(contentRoot, theme, "Slider_FOV", left, -258f, colW,
+            CreateSectionHeader(contentRoot, theme, left, -190f, colW, "02  //  OPTICS & CROSSHAIR", "RETICLE");
+            TacticalSlider fovSlider = BuildSliderRow(contentRoot, theme, "Slider_FOV", left, -230f, colW,
                 "FIELD OF VIEW (FOV)", 60f, 100f, 1f, TacticalSliderFormat.Degrees, 75f);
 
             // Crosshair Color Label + Swatches + Live Preview Box
             TextMeshProUGUI chLabel = CreateTMP("CrosshairLabel", contentRoot, theme.fontDisplaySemiBold, 15f, theme.textPrimary, TextAlignmentOptions.Left);
-            SetTopLeftRect(chLabel.rectTransform, left, -346f, 360f, 24f);
+            SetTopLeftRect(chLabel.rectTransform, left, -310f, 360f, 24f);
             chLabel.characterSpacing = 1.2f;
             chLabel.text = "CROSSHAIR COLOR";
 
             TextMeshProUGUI chName = CreateTMP("CrosshairColorName", contentRoot, theme.fontDisplayBold, 13.5f, FPSMenuManager.CrosshairPalette[0], TextAlignmentOptions.Left);
-            SetTopLeftRect(chName.rectTransform, left, -448f, 320f, 22f);
+            SetTopLeftRect(chName.rectTransform, left, -408f, 320f, 22f);
             chName.characterSpacing = 1.6f;
             chName.text = FPSMenuManager.CrosshairPaletteNames[0];
 
             SettingsView.CrosshairSwatchSlot[] swatches = new SettingsView.CrosshairSwatchSlot[FPSMenuManager.CrosshairPalette.Length];
             for (int i = 0; i < swatches.Length; i++)
             {
-                swatches[i] = BuildCrosshairSwatch(contentRoot, theme, i, left + i * 62f, -384f, FPSMenuManager.CrosshairPalette[i]);
+                swatches[i] = BuildCrosshairSwatch(contentRoot, theme, i, left + i * 62f, -346f, FPSMenuManager.CrosshairPalette[i]);
             }
 
             // Live Crosshair Preview Box (136x136 on right side of left column)
-            GameObject previewBox = CreateAnchoredBox("CrosshairPreviewBox", contentRoot, left + colW - 138f, -342f, 138f, 138f, TopLeft);
+            GameObject previewBox = CreateAnchoredBox("CrosshairPreviewBox", contentRoot, left + colW - 138f, -306f, 138f, 138f, TopLeft);
             UnityEngine.UI.Image pvBg = previewBox.AddComponent<UnityEngine.UI.Image>();
             pvBg.sprite = theme.chamferPanelSprite;
             pvBg.type = UnityEngine.UI.Image.Type.Sliced;
-            pvBg.color = new Color32(10, 13, 17, 245);
+            pvBg.color = new Color32(58, 62, 68, 245); // Mid-tone stucco backdrop so black outline & colors both read clearly!
             pvBg.raycastTarget = false;
             CreateBorderOverlay(previewBox.transform, theme, theme.borderStrong);
 
             // Faint grid lines inside preview
             GameObject gridH = CreateUIObject("GridH", previewBox.transform);
             SetCenterRect(gridH.GetComponent<RectTransform>(), 0f, 0f, 112f, 1f);
-            gridH.AddComponent<UnityEngine.UI.Image>().color = new Color(1f, 1f, 1f, 0.08f);
+            gridH.AddComponent<UnityEngine.UI.Image>().color = new Color(1f, 1f, 1f, 0.10f);
             gridH.GetComponent<UnityEngine.UI.Image>().raycastTarget = false;
             GameObject gridV = CreateUIObject("GridV", previewBox.transform);
             SetCenterRect(gridV.GetComponent<RectTransform>(), 0f, 0f, 1f, 112f);
-            gridV.AddComponent<UnityEngine.UI.Image>().color = new Color(1f, 1f, 1f, 0.08f);
+            gridV.AddComponent<UnityEngine.UI.Image>().color = new Color(1f, 1f, 1f, 0.10f);
             gridV.GetComponent<UnityEngine.UI.Image>().raycastTarget = false;
 
-            TextMeshProUGUI pvTag = CreateTMP("PreviewTag", previewBox.transform, theme.fontDisplaySemiBold, 11f, theme.textMuted, TextAlignmentOptions.Center);
+            TextMeshProUGUI pvTag = CreateTMP("PreviewTag", previewBox.transform, theme.fontDisplaySemiBold, 11f, theme.textPrimary, TextAlignmentOptions.Center);
             RectTransform pvTagRt = pvTag.rectTransform;
             pvTagRt.anchorMin = new Vector2(0f, 0f);
             pvTagRt.anchorMax = new Vector2(1f, 0f);
@@ -282,6 +282,12 @@ namespace FPSFramework.EditorTools
             pvTag.characterSpacing = 1.6f;
             pvTag.text = "LIVE PREVIEW";
 
+            UnityEngine.UI.Image[] outlines = new UnityEngine.UI.Image[4];
+            outlines[0] = CreateCrosshairLine(previewBox.transform, "Outline_Left", -18f, 0f, 19.2f, 6.2f, Color.black);
+            outlines[1] = CreateCrosshairLine(previewBox.transform, "Outline_Right", 18f, 0f, 19.2f, 6.2f, Color.black);
+            outlines[2] = CreateCrosshairLine(previewBox.transform, "Outline_Top", 0f, 18f, 6.2f, 19.2f, Color.black);
+            outlines[3] = CreateCrosshairLine(previewBox.transform, "Outline_Bottom", 0f, -18f, 6.2f, 19.2f, Color.black);
+
             UnityEngine.UI.Image[] lines = new UnityEngine.UI.Image[4];
             Color defCh = FPSMenuManager.CrosshairPalette[0];
             lines[0] = CreateCrosshairLine(previewBox.transform, "Line_Left", -18f, 0f, 16f, 3f, defCh);
@@ -289,19 +295,31 @@ namespace FPSFramework.EditorTools
             lines[2] = CreateCrosshairLine(previewBox.transform, "Line_Top", 0f, 18f, 3f, 16f, defCh);
             lines[3] = CreateCrosshairLine(previewBox.transform, "Line_Bottom", 0f, -18f, 3f, 16f, defCh);
 
-            // RIGHT COLUMN — AUDIO MIXER (4 GROUPS)
-            CreateSectionHeader(contentRoot, theme, rightX, -24f, colW, "03  //  AUDIO MIXER", "4 GROUPS");
-            TacticalSlider masterSlider = BuildSliderRow(contentRoot, theme, "Slider_MasterVol", rightX, -68f, colW,
+            UnityEngine.UI.Image dotOutline = CreateCrosshairLine(previewBox.transform, "Dot_Outline", 0f, 0f, 6.2f, 6.2f, Color.black);
+            UnityEngine.UI.Image dotFill = CreateCrosshairLine(previewBox.transform, "Dot_Fill", 0f, 0f, 3.2f, 3.2f, defCh);
+
+            TacticalToggle chDotToggle = BuildToggleRow(contentRoot, theme, "Toggle_CrosshairDot", left, -464f, colW,
+                "CROSSHAIR CENTER DOT", true);
+            TacticalToggle chOutlineToggle = BuildToggleRow(contentRoot, theme, "Toggle_CrosshairOutline", left, -522f, colW,
+                "CROSSHAIR BLACK OUTLINE", true);
+
+            // RIGHT COLUMN — AUDIO MIXER (4 GROUPS) + GAMEPLAY HUD
+            CreateSectionHeader(contentRoot, theme, rightX, -20f, colW, "03  //  AUDIO MIXER", "4 GROUPS");
+            TacticalSlider masterSlider = BuildSliderRow(contentRoot, theme, "Slider_MasterVol", rightX, -60f, colW,
                 "MASTER VOLUME", 0f, 1f, 0.01f, TacticalSliderFormat.Percent, 1f);
-            TacticalSlider sfxSlider = BuildSliderRow(contentRoot, theme, "Slider_SFXVol", rightX, -142f, colW,
+            TacticalSlider sfxSlider = BuildSliderRow(contentRoot, theme, "Slider_SFXVol", rightX, -130f, colW,
                 "SFX & COMBAT VOLUME", 0f, 1f, 0.01f, TacticalSliderFormat.Percent, 1f);
-            TacticalSlider voiceSlider = BuildSliderRow(contentRoot, theme, "Slider_VoiceVol", rightX, -216f, colW,
+            TacticalSlider voiceSlider = BuildSliderRow(contentRoot, theme, "Slider_VoiceVol", rightX, -200f, colW,
                 "VOICE / ANNOUNCER VOLUME", 0f, 1f, 0.01f, TacticalSliderFormat.Percent, 1f);
-            TacticalSlider uiSlider = BuildSliderRow(contentRoot, theme, "Slider_UIVol", rightX, -290f, colW,
+            TacticalSlider uiSlider = BuildSliderRow(contentRoot, theme, "Slider_UIVol", rightX, -270f, colW,
                 "UI INTERFACE SFX", 0f, 1f, 0.01f, TacticalSliderFormat.Percent, 1f);
 
+            CreateSectionHeader(contentRoot, theme, rightX, -354f, colW, "04  //  GAMEPLAY HUD", "FEEDBACK");
+            TacticalToggle dmgNumToggle = BuildToggleRow(contentRoot, theme, "Toggle_DamageNumbers", rightX, -398f, colW,
+                "FLOATING DAMAGE NUMBERS", true);
+
             // Audio Info Note
-            GameObject noteGo = CreateAnchoredBox("AudioNoteBox", contentRoot, rightX, -380f, colW, 100f, TopLeft);
+            GameObject noteGo = CreateAnchoredBox("AudioNoteBox", contentRoot, rightX, -474f, colW, 96f, TopLeft);
             UnityEngine.UI.Image noteBg = noteGo.AddComponent<UnityEngine.UI.Image>();
             noteBg.sprite = theme.chamferPanelSprite;
             noteBg.type = UnityEngine.UI.Image.Type.Sliced;
@@ -309,7 +327,7 @@ namespace FPSFramework.EditorTools
             noteBg.raycastTarget = false;
             CreateBorderOverlay(noteGo.transform, theme, theme.borderSubtle);
 
-            GameObject noteStripe = CreateAnchoredBox("NoteStripe", noteGo.transform, 0f, -14f, 3.5f, 72f, TopLeft);
+            GameObject noteStripe = CreateAnchoredBox("NoteStripe", noteGo.transform, 0f, -14f, 3.5f, 68f, TopLeft);
             noteStripe.AddComponent<UnityEngine.UI.Image>().color = theme.accentAmber;
             noteStripe.GetComponent<UnityEngine.UI.Image>().raycastTarget = false;
 
@@ -318,10 +336,10 @@ namespace FPSFramework.EditorTools
             noteTitle.characterSpacing = 1.6f;
             noteTitle.text = "MAIN AUDIO MIXER  ·  UNSCALED";
 
-            TextMeshProUGUI noteBody = CreateTMP("NoteBody", noteGo.transform, theme.fontBodyRegular, 14.5f, theme.textMuted, TextAlignmentOptions.TopLeft);
-            SetTopLeftRect(noteBody.rectTransform, 18f, -38f, colW - 36f, 52f);
+            TextMeshProUGUI noteBody = CreateTMP("NoteBody", noteGo.transform, theme.fontBodyRegular, 14f, theme.textMuted, TextAlignmentOptions.TopLeft);
+            SetTopLeftRect(noteBody.rectTransform, 18f, -38f, colW - 36f, 50f);
             noteBody.textWrappingMode = TextWrappingModes.Normal;
-            noteBody.text = "Drag any audio slider for live preview. Release to hear a confirmation tick. Press BACK or ESC to discard unsaved edits.";
+            noteBody.text = "Drag any audio slider for live preview. Release to hear a tick. Press BACK or ESC to discard unsaved edits.";
 
             // Footer Buttons
             TacticalButton resetBtn = InstantiateTacticalButton(buttonPrefab, contentRoot, "ResetButton",
@@ -334,6 +352,7 @@ namespace FPSFramework.EditorTools
             view.WireReferences(theme, frame, sensSlider, invertToggle, fovSlider,
                 swatches, chName, lines, masterSlider, sfxSlider, voiceSlider, uiSlider,
                 resetBtn, backBtn, saveBtn);
+            view.WireGameplayReticleExtras(outlines, dotOutline, dotFill, chDotToggle, chOutlineToggle, dmgNumToggle);
             return view;
         }
 

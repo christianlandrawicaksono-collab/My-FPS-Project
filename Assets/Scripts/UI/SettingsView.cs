@@ -33,6 +33,12 @@ namespace FPSFramework.UI
         [SerializeField] private CrosshairSwatchSlot[] crosshairSwatches;
         [SerializeField] private TextMeshProUGUI crosshairColorNameText;
         [SerializeField] private UnityEngine.UI.Image[] previewCrosshairLines;
+        [SerializeField] private UnityEngine.UI.Image[] previewCrosshairOutlines;
+        [SerializeField] private UnityEngine.UI.Image previewCenterDotOutline;
+        [SerializeField] private UnityEngine.UI.Image previewCenterDotFill;
+        [SerializeField] private TacticalToggle crosshairDotToggle;
+        [SerializeField] private TacticalToggle crosshairOutlineToggle;
+        [SerializeField] private TacticalToggle damageNumbersToggle;
 
         [Header("Right Column — Audio Mixer (4 Groups)")]
         [SerializeField] private TacticalSlider masterVolumeSlider;
@@ -101,6 +107,24 @@ namespace FPSFramework.UI
             BindEvents();
         }
 
+        public void WireGameplayReticleExtras(
+            UnityEngine.UI.Image[] outlineLines,
+            UnityEngine.UI.Image dotOutline,
+            UnityEngine.UI.Image dotFill,
+            TacticalToggle chDotToggle,
+            TacticalToggle chOutlineToggle,
+            TacticalToggle dmgNumToggle)
+        {
+            previewCrosshairOutlines = outlineLines;
+            previewCenterDotOutline = dotOutline;
+            previewCenterDotFill = dotFill;
+            crosshairDotToggle = chDotToggle;
+            crosshairOutlineToggle = chOutlineToggle;
+            damageNumbersToggle = dmgNumToggle;
+            _bound = false;
+            BindEvents();
+        }
+
         private void BindEvents()
         {
             if (_bound) return;
@@ -111,6 +135,9 @@ namespace FPSFramework.UI
             if (sensitivitySlider != null) sensitivitySlider.onValueChanged += HandleSensitivityChanged;
             if (invertYToggle != null) invertYToggle.onValueChanged += HandleInvertYChanged;
             if (fovSlider != null) fovSlider.onValueChanged += HandleFovChanged;
+            if (crosshairDotToggle != null) crosshairDotToggle.onValueChanged += HandleCrosshairDotChanged;
+            if (crosshairOutlineToggle != null) crosshairOutlineToggle.onValueChanged += HandleCrosshairOutlineChanged;
+            if (damageNumbersToggle != null) damageNumbersToggle.onValueChanged += HandleDamageNumbersChanged;
 
             if (masterVolumeSlider != null)
             {
@@ -162,6 +189,9 @@ namespace FPSFramework.UI
             if (sensitivitySlider != null) sensitivitySlider.onValueChanged -= HandleSensitivityChanged;
             if (invertYToggle != null) invertYToggle.onValueChanged -= HandleInvertYChanged;
             if (fovSlider != null) fovSlider.onValueChanged -= HandleFovChanged;
+            if (crosshairDotToggle != null) crosshairDotToggle.onValueChanged -= HandleCrosshairDotChanged;
+            if (crosshairOutlineToggle != null) crosshairOutlineToggle.onValueChanged -= HandleCrosshairOutlineChanged;
+            if (damageNumbersToggle != null) damageNumbersToggle.onValueChanged -= HandleDamageNumbersChanged;
 
             if (masterVolumeSlider != null)
             {
@@ -233,6 +263,9 @@ namespace FPSFramework.UI
             sfxVolumeSlider?.SetValueWithoutNotify(mm.TempSFXVol);
             voiceVolumeSlider?.SetValueWithoutNotify(mm.TempVoiceVol);
             uiVolumeSlider?.SetValueWithoutNotify(mm.TempUIVol);
+            crosshairDotToggle?.SetIsOnWithoutNotify(mm.TempCrosshairDot);
+            crosshairOutlineToggle?.SetIsOnWithoutNotify(mm.TempCrosshairOutline);
+            damageNumbersToggle?.SetIsOnWithoutNotify(mm.TempDamageNumbers);
 
             RefreshCrosshairPreview(mm.TempCrosshairColorIdx);
         }
@@ -241,6 +274,9 @@ namespace FPSFramework.UI
         {
             int clamped = Mathf.Clamp(idx, 0, FPSMenuManager.CrosshairPalette.Length - 1);
             Color c = FPSMenuManager.CrosshairPalette[clamped];
+            FPSMenuManager mm = FPSMenuManager.Instance;
+            bool showDot = mm == null || mm.TempCrosshairDot;
+            bool showOutline = mm == null || mm.TempCrosshairOutline;
 
             if (crosshairColorNameText != null)
             {
@@ -254,6 +290,24 @@ namespace FPSFramework.UI
                 {
                     if (previewCrosshairLines[i] != null) previewCrosshairLines[i].color = c;
                 }
+            }
+
+            if (previewCrosshairOutlines != null)
+            {
+                for (int i = 0; i < previewCrosshairOutlines.Length; i++)
+                {
+                    if (previewCrosshairOutlines[i] != null) previewCrosshairOutlines[i].enabled = showOutline;
+                }
+            }
+
+            if (previewCenterDotFill != null)
+            {
+                previewCenterDotFill.enabled = showDot;
+                previewCenterDotFill.color = c;
+            }
+            if (previewCenterDotOutline != null)
+            {
+                previewCenterDotOutline.enabled = showDot && showOutline;
             }
 
             if (crosshairSwatches != null)
@@ -281,6 +335,22 @@ namespace FPSFramework.UI
         private void HandleSensitivityChanged(float v) { if (FPSMenuManager.Instance != null) FPSMenuManager.Instance.TempSensitivity = v; }
         private void HandleInvertYChanged(bool v) { if (FPSMenuManager.Instance != null) FPSMenuManager.Instance.TempInvertY = v; }
         private void HandleFovChanged(float v) { if (FPSMenuManager.Instance != null) FPSMenuManager.Instance.TempFOV = v; }
+        private void HandleCrosshairDotChanged(bool v)
+        {
+            if (FPSMenuManager.Instance == null) return;
+            FPSMenuManager.Instance.TempCrosshairDot = v;
+            RefreshCrosshairPreview(FPSMenuManager.Instance.TempCrosshairColorIdx);
+        }
+        private void HandleCrosshairOutlineChanged(bool v)
+        {
+            if (FPSMenuManager.Instance == null) return;
+            FPSMenuManager.Instance.TempCrosshairOutline = v;
+            RefreshCrosshairPreview(FPSMenuManager.Instance.TempCrosshairColorIdx);
+        }
+        private void HandleDamageNumbersChanged(bool v)
+        {
+            if (FPSMenuManager.Instance != null) FPSMenuManager.Instance.TempDamageNumbers = v;
+        }
 
         private void HandleMasterChanged(float v)
         {

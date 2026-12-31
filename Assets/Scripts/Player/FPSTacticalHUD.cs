@@ -41,6 +41,18 @@ namespace FPSFramework.Player
             set => crosshairColor = value;
         }
 
+        public bool EnableDamageNumbers
+        {
+            get => enableDamageNumbers;
+            set => enableDamageNumbers = value;
+        }
+
+        private bool IsUguiHudActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.GameplayHudView != null && root.GameplayHudView.isActiveAndEnabled;
+        }
+
         [Header("Tactical Elimination Banner")]
         [Tooltip("Tampilkan banner eliminasi saat target tewas.")]
         [SerializeField] private bool enableEliminationBanner = true;
@@ -627,6 +639,7 @@ namespace FPSFramework.Player
             }
 
             bool isRepaint = e.type == EventType.Repaint;
+            bool hasUguiHud = IsUguiHudActive();
             bool hasUguiBuyWheel = RadialBuyWheelView.Instance != null && RadialBuyWheelView.Instance.isActiveAndEnabled;
             bool isUguiBuyWheelOpen = hasUguiBuyWheel && RadialBuyWheelView.Instance.IsOpen;
             bool isUguiScoreboardOpen = UIRootController.Instance != null
@@ -636,6 +649,30 @@ namespace FPSFramework.Player
 
             // Seluruh elemen non-interaktif hanya digambar pada EventType.Repaint
             if (!isRepaint && !isBuyMenuOpen) return;
+
+            // Bila uGUI HUD Batch 5.2.3 aktif, skip seluruh HUD legacy kecuali Debug Telemetry [F3] & fallback Buy Menu
+            if (hasUguiHud)
+            {
+                if (isRepaint && showDebugTelemetry)
+                {
+                    InitStyles();
+                    Color savedCol = GUI.color;
+                    Matrix4x4 savedMat = GUI.matrix;
+                    DrawDebugTelemetry();
+                    GUI.matrix = savedMat;
+                    GUI.color = savedCol;
+                }
+                if (isBuyMenuOpen)
+                {
+                    InitStyles();
+                    Color savedCol = GUI.color;
+                    Matrix4x4 savedMat = GUI.matrix;
+                    DrawBuyMenuPanel(e, isRepaint);
+                    GUI.matrix = savedMat;
+                    GUI.color = savedCol;
+                }
+                return;
+            }
 
             InitStyles();
 
@@ -1594,9 +1631,14 @@ namespace FPSFramework.Player
         {
             if (movementController == null) return;
 
-            // Posisikan tepat di bawah Radar Tactical agar tidak pernah tumpang tindih
-            float boxX = _radar != null ? _radar.RadarScreenRect.x : 22f;
-            float boxY = _radar != null ? (_radar.RadarScreenRect.yMax + 14f) : 186f;
+            // Posisikan tepat di bawah Radar (uGUI atau legacy) agar tidak pernah tumpang tindih
+            UIRootController uiRoot = UIRootController.Instance;
+            bool hasUguiRadar = uiRoot != null && uiRoot.RadarView != null && uiRoot.RadarView.isActiveAndEnabled;
+            Rect rRect = hasUguiRadar
+                ? uiRoot.RadarView.GetScreenRect()
+                : (_radar != null ? _radar.RadarScreenRect : new Rect(22f, 22f, 150f, 150f));
+            float boxX = rRect.x;
+            float boxY = rRect.yMax + 14f;
             float boxW = 280f;
             float boxH = 152f;
 

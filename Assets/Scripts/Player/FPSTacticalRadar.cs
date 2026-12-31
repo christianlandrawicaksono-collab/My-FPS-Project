@@ -124,6 +124,7 @@ namespace FPSFramework.Player
 
         private void OnGUI()
         {
+            if (UIRootController.Instance != null && UIRootController.Instance.RadarView != null && UIRootController.Instance.RadarView.isActiveAndEnabled) return;
             if (FPSMenuManager.Instance != null && !FPSMenuManager.Instance.IsCombatAllowed) return;
             if (Event.current == null || Event.current.type != EventType.Repaint) return;
             if (_playerCamera == null) return;

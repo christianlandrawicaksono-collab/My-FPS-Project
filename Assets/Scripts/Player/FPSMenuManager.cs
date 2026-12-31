@@ -87,6 +87,9 @@ namespace FPSFramework.UI
         public float VoiceVolume { get; private set; } = 1.0f;
         public float UIVolume { get; private set; } = 1.0f;
         public int CrosshairColorIndex { get; private set; } = 0;
+        public bool CrosshairDot { get; private set; } = true;
+        public bool CrosshairOutline { get; private set; } = true;
+        public bool EnableDamageNumbers { get; private set; } = true;
 
         // Palet Warna Crosshair Kompetitif
         public static readonly Color[] CrosshairPalette = new Color[]
@@ -166,6 +169,21 @@ namespace FPSFramework.UI
             get => _tempCrosshairColorIdx;
             set => _tempCrosshairColorIdx = Mathf.Clamp(value, 0, CrosshairPalette.Length - 1);
         }
+        public bool TempCrosshairDot
+        {
+            get => _tempCrosshairDot;
+            set => _tempCrosshairDot = value;
+        }
+        public bool TempCrosshairOutline
+        {
+            get => _tempCrosshairOutline;
+            set => _tempCrosshairOutline = value;
+        }
+        public bool TempDamageNumbers
+        {
+            get => _tempDamageNumbers;
+            set => _tempDamageNumbers = value;
+        }
         public MenuState PreviousState => _previousState;
 
         // State Navigasi
@@ -180,6 +198,9 @@ namespace FPSFramework.UI
         private float _tempVoiceVol = 1.0f;
         private float _tempUIVol = 1.0f;
         private int _tempCrosshairColorIdx = 0;
+        private bool _tempCrosshairDot = true;
+        private bool _tempCrosshairOutline = true;
+        private bool _tempDamageNumbers = true;
 
         // Audio & Visual Assets (audio clips cached static across reloads; _pixelTex destroyed in OnDestroy)
         private AudioSource _audioSource;
@@ -485,6 +506,9 @@ namespace FPSFramework.UI
             _tempVoiceVol = VoiceVolume;
             _tempUIVol = UIVolume;
             _tempCrosshairColorIdx = CrosshairColorIndex;
+            _tempCrosshairDot = CrosshairDot;
+            _tempCrosshairOutline = CrosshairOutline;
+            _tempDamageNumbers = EnableDamageNumbers;
 
             CurrentState = MenuState.Settings;
             SyncCoordinatorMenuState();
@@ -577,6 +601,9 @@ namespace FPSFramework.UI
             UIVolume = PlayerPrefs.GetFloat("Settings_UIVol", 1.0f);
             CrosshairColorIndex = PlayerPrefs.GetInt("Settings_CrosshairColor", 0);
             CrosshairColorIndex = Mathf.Clamp(CrosshairColorIndex, 0, CrosshairPalette.Length - 1);
+            CrosshairDot = PlayerPrefs.GetInt("Settings_CrosshairDot", 1) == 1;
+            CrosshairOutline = PlayerPrefs.GetInt("Settings_CrosshairOutline", 1) == 1;
+            EnableDamageNumbers = PlayerPrefs.GetInt("Settings_DamageNumbers", 1) == 1;
 
             SelectedTargetWins = PlayerPrefs.GetInt("Match_TargetWins", 3);
             if (SelectedTargetWins != 3 && SelectedTargetWins != 5 && SelectedTargetWins != 9)
@@ -600,6 +627,9 @@ namespace FPSFramework.UI
             VoiceVolume = _tempVoiceVol;
             UIVolume = _tempUIVol;
             CrosshairColorIndex = _tempCrosshairColorIdx;
+            CrosshairDot = _tempCrosshairDot;
+            CrosshairOutline = _tempCrosshairOutline;
+            EnableDamageNumbers = _tempDamageNumbers;
 
             PlayerPrefs.SetFloat("Settings_Sensitivity", MouseSensitivity);
             PlayerPrefs.SetInt("Settings_InvertY", InvertY ? 1 : 0);
@@ -609,6 +639,9 @@ namespace FPSFramework.UI
             PlayerPrefs.SetFloat("Settings_VoiceVol", VoiceVolume);
             PlayerPrefs.SetFloat("Settings_UIVol", UIVolume);
             PlayerPrefs.SetInt("Settings_CrosshairColor", CrosshairColorIndex);
+            PlayerPrefs.SetInt("Settings_CrosshairDot", CrosshairDot ? 1 : 0);
+            PlayerPrefs.SetInt("Settings_CrosshairOutline", CrosshairOutline ? 1 : 0);
+            PlayerPrefs.SetInt("Settings_DamageNumbers", EnableDamageNumbers ? 1 : 0);
             PlayerPrefs.Save();
 
             ApplySettingsToSystems();
@@ -626,6 +659,9 @@ namespace FPSFramework.UI
             _tempVoiceVol = 1.0f;
             _tempUIVol = 1.0f;
             _tempCrosshairColorIdx = 0;
+            _tempCrosshairDot = true;
+            _tempCrosshairOutline = true;
+            _tempDamageNumbers = true;
             PreviewAudioVolumes();
             PlayLegacyClickIfNoUgui(0.6f);
         }
@@ -666,11 +702,26 @@ namespace FPSFramework.UI
             RuntimeAssetCatalog.AssignMixerGroup(_audioSource, RuntimeAssetCatalog.UIGroup);
             RuntimeAssetCatalog.ApplyVolumeSettings(MasterVolume, SFXVolume, VoiceVolume, UIVolume);
 
-            // 4. Crosshair Color
+            // 4. Crosshair Color, Dot, Outline & Floating Damage Numbers
+            Color selectedChColor = (CrosshairColorIndex >= 0 && CrosshairColorIndex < CrosshairPalette.Length)
+                ? CrosshairPalette[CrosshairColorIndex]
+                : CrosshairPalette[0];
+
             FPSTacticalHUD hud = FindAnyObjectByType<FPSTacticalHUD>();
-            if (hud != null && CrosshairColorIndex >= 0 && CrosshairColorIndex < CrosshairPalette.Length)
+            if (hud != null)
             {
-                hud.CrosshairColor = CrosshairPalette[CrosshairColorIndex];
+                hud.CrosshairColor = selectedChColor;
+                hud.EnableDamageNumbers = EnableDamageNumbers;
+            }
+
+            UIRootController uiRoot = UIRootController.Instance;
+            if (uiRoot != null)
+            {
+                uiRoot.GameplayHudView?.ApplyCrosshairSettings(selectedChColor, CrosshairDot, CrosshairOutline);
+                if (uiRoot.DamageNumbersPoolView != null)
+                {
+                    uiRoot.DamageNumbersPoolView.EnableDamageNumbers = EnableDamageNumbers;
+                }
             }
 
             // 5. Format Pertandingan & Kesulitan Bot
@@ -714,7 +765,7 @@ namespace FPSFramework.UI
 
             if (IsTransitioningFlyIn)
             {
-                if (e.type == EventType.Repaint)
+                if (e.type == EventType.Repaint && !IsUguiGameplayHudActive())
                 {
                     DrawFlyInHint();
                 }
@@ -796,6 +847,12 @@ namespace FPSFramework.UI
         {
             UIRootController root = UIRootController.Instance;
             return root != null && root.PauseMenuView != null && root.PauseMenuView.isActiveAndEnabled;
+        }
+
+        private bool IsUguiGameplayHudActive()
+        {
+            UIRootController root = UIRootController.Instance;
+            return root != null && root.GameplayHudView != null && root.GameplayHudView.isActiveAndEnabled;
         }
 
         private void PlayLegacyClickIfNoUgui(float volume)

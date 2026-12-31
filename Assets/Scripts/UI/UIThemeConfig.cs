@@ -96,6 +96,12 @@ namespace FPSFramework.UI
         public Sprite iconLock;
         public Sprite iconQuickBuy;
 
+        [Header("Standalone UI Textures (Outside Core Atlas)")]
+        public Sprite minimapInfernoSprite;
+        public Vector2 minimapWorldCenterXZ = new Vector2(0f, 32.5f);
+        public float minimapWorldSize = 86f;
+        public Sprite scopeApertureSprite;
+
         [Header("UI Audio SFX (Routed to Mixer Group 'UI')")]
         public AudioClip sfxHoverTick;
         public AudioClip sfxClickConfirm;
