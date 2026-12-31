@@ -69,6 +69,7 @@ namespace FPSFramework.UI
                     _isHovered = false;
                     _isPressed = false;
                 }
+                ApplyInteractableAlpha();
                 ApplyVisualState(true);
             }
         }
@@ -99,6 +100,7 @@ namespace FPSFramework.UI
             if (rootRect == null) rootRect = GetComponent<RectTransform>();
             CaptureBasePosition();
             EnsureAccentPivot();
+            ApplyInteractableAlpha();
         }
 
         private void OnEnable()
@@ -166,6 +168,7 @@ namespace FPSFramework.UI
             _baseCaptured = false;
             CaptureBasePosition();
             EnsureAccentPivot();
+            ApplyInteractableAlpha();
             ApplyVisualState(true);
         }
 
@@ -355,11 +358,6 @@ namespace FPSFramework.UI
                 targetShift = highlighted ? hoverTextShiftPx : 0f;
             }
 
-            if (canvasGroup != null)
-            {
-                canvasGroup.alpha = isInteractable ? 1f : 0.62f;
-            }
-
             if (titleText != null) titleText.color = titleCol;
             if (subtitleText != null) subtitleText.color = subCol;
 
@@ -401,6 +399,14 @@ namespace FPSFramework.UI
                 {
                     _contentShiftTween = Tween.UIAnchoredPositionX(contentGroup, targetX, dur, Ease.OutCubic, useUnscaledTime: true);
                 }
+            }
+        }
+
+        private void ApplyInteractableAlpha()
+        {
+            if (canvasGroup != null)
+            {
+                canvasGroup.alpha = isInteractable ? 1f : 0.62f;
             }
         }
 
